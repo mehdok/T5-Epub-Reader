@@ -226,7 +226,7 @@ static void handle_settings(app_event_t e)
     } else {
         if (option == OPT_RESUME) session.resume_on_boot = !session.resume_on_boot;
         else {
-            static const unsigned choices[] = {0, 30, 60, 120, 300, 600};
+            static const unsigned choices[] = {0, 10, 30, 60, 120, 300, 600};
             unsigned i = 0;
             while (i < sizeof(choices) / sizeof(*choices) && choices[i] <= session.sleep_seconds) ++i;
             session.sleep_seconds = choices[i % (sizeof(choices) / sizeof(*choices))];
@@ -329,6 +329,7 @@ static void run(void *arg)
         app_event_t event;
         TickType_t wait = sharing || !session.sleep_seconds ? portMAX_DELAY :
                           pdMS_TO_TICKS(session.sleep_seconds * 1000U);
+        if (wait != portMAX_DELAY) ESP_LOGI(TAG, "Idle sleep in %u seconds", (unsigned)session.sleep_seconds);
         if (xQueueReceive(events, &event, wait)) handle(event);
         else sleep_when_idle();
     }

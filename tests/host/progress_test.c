@@ -1,4 +1,6 @@
 #include "settings.h"
+#include "esp_rom_crc.h"
+#include <stddef.h>
 #include <assert.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -30,7 +32,7 @@ int main(void)
     puts("Checkpoint recovery passed");
 
     reader_session_t state = settings_load_session();
-    assert(state.resume_on_boot && state.sleep_seconds == 120);
+    assert(state.resume_on_boot && state.sleep_seconds == 10);
     assert(!state.reading && !state.path[0]);
     strcpy(state.path, path);
     state.reading = 1;
@@ -60,8 +62,27 @@ int main(void)
     fputc('X', bad);
     fclose(bad);
     boot = settings_load_session();
-    assert(boot.reading && boot.resume_on_boot && boot.sleep_seconds == 120);
+    assert(boot.reading && boot.resume_on_boot && boot.sleep_seconds == 10);
     assert(!strcmp(boot.path, "other.epub"));
     assert(settings_load(boot.path).chapter == 7);
     puts("Multi-book progress and session recovery passed");
+
+    typedef struct {
+        uint32_t version, sequence;
+        reader_session_t session;
+        uint32_t crc;
+    } legacy_record_t;
+    legacy_record_t old = {.version = 1, .sequence = 5, .session = boot};
+    old.session.sleep_seconds = 120;
+    old.crc = esp_rom_crc32_le(0, (const uint8_t *)&old, offsetof(legacy_record_t, crc));
+    FILE *legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&old, sizeof(old), 1, legacy) == 1);
+    assert(fclose(legacy) == 0);
+    boot = settings_load_session();
+    assert(boot.sleep_seconds == 10 && !strcmp(boot.path, "other.epub"));
+    assert(settings_load(boot.path).offset == 101);
+    boot.sleep_seconds = 120;
+    assert(settings_save_session(&boot) == ESP_OK);
+    assert(settings_load_session().sleep_seconds == 120);
+    puts("Idle sleep migration passed");
 }

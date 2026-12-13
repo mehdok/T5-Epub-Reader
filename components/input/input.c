@@ -24,11 +24,12 @@ static button_t buttons[] = {
 static void (*send_key)(reader_key_t);
 
 #if CONFIG_READER_THUMBWHEEL
-#define UP_PIN GPIO_NUM_48
+#define UP_PIN GPIO_NUM_10
 #define DOWN_PIN GPIO_NUM_39
-#define PRESS_PIN GPIO_NUM_10
+#define PRESS_PIN GPIO_NUM_48
 #define WHEEL_MASK ((1ULL << UP_PIN) | (1ULL << DOWN_PIN) | (1ULL << PRESS_PIN))
 static wheel_t wheel;
+static const int wheel_pins[] = {UP_PIN, DOWN_PIN, PRESS_PIN};
 
 static unsigned wheel_contacts(void)
 {
@@ -121,8 +122,12 @@ esp_err_t input_init(void (*emit)(reader_key_t))
     if (mask & WHEEL_MASK) return ESP_ERR_INVALID_ARG;
     mask |= WHEEL_MASK;
     if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
-        esp_err_t err = rtc_gpio_deinit(PRESS_PIN);
-        if (err != ESP_OK) return err;
+        for (unsigned i = 0; i < sizeof(wheel_pins) / sizeof(*wheel_pins); ++i) {
+            int pin = wheel_pins[i];
+            if (!esp_sleep_is_valid_wakeup_gpio(pin)) continue;
+            esp_err_t err = rtc_gpio_deinit(pin);
+            if (err != ESP_OK) return err;
+        }
         wheel.blocked = true;
     }
     ESP_LOGI("input", "Wheel up GPIO%d, down GPIO%d, press GPIO%d", UP_PIN, DOWN_PIN, PRESS_PIN);
@@ -143,18 +148,24 @@ esp_err_t input_prepare_wakeup(void)
         if (pin < 0) continue;
         if (!gpio_get_level(pin)) return ESP_ERR_INVALID_STATE;
         if (!esp_sleep_is_valid_wakeup_gpio(pin)) continue;
-        esp_err_t err = rtc_gpio_pullup_en(pin);
-        if (err == ESP_OK) err = rtc_gpio_pulldown_dis(pin);
-        if (err != ESP_OK) return err;
         mask |= 1ULL << pin;
     }
 #if CONFIG_READER_THUMBWHEEL
     if (wheel_contacts()) return ESP_ERR_INVALID_STATE;
-    esp_err_t err = rtc_gpio_pullup_en(PRESS_PIN);
-    if (err == ESP_OK) err = rtc_gpio_pulldown_dis(PRESS_PIN);
-    if (err != ESP_OK) return err;
-    mask |= 1ULL << PRESS_PIN;
+    // RTC capability follows the physical GPIO even if the wheel is rewired.
+    for (unsigned i = 0; i < sizeof(wheel_pins) / sizeof(*wheel_pins); ++i) {
+        int pin = wheel_pins[i];
+        if (!esp_sleep_is_valid_wakeup_gpio(pin)) continue;
+        mask |= 1ULL << pin;
+    }
 #endif
     if (!mask) return ESP_ERR_NOT_SUPPORTED;
+    for (int pin = 0; pin < GPIO_NUM_MAX; ++pin) {
+        if (!(mask & (1ULL << pin))) continue;
+        esp_err_t err = rtc_gpio_pullup_en(pin);
+        if (err == ESP_OK) err = rtc_gpio_pulldown_dis(pin);
+        if (err != ESP_OK) return err;
+        ESP_LOGI("input", "Wake enabled on GPIO%d", pin);
+    }
     return esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
 }

@@ -38,7 +38,7 @@ Uploads run sequentially, with a 32 MiB limit per EPUB and a 64-book library lim
 
 ## Buttons
 
-The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO48 for Up, IO39 for Down, IO10 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
+The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO10 for Up, IO39 for Down, IO48 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
 
 The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the panel configuration latch. Leave BOOT and reset alone. The following hold times apply to GPIO 21. Release to act.
 
@@ -60,13 +60,13 @@ Hold **IO21 or the wheel centre for 6 seconds** in a book or the library and rel
 | Setting | Default | Behaviour |
 |---|---|---|
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
-| Idle sleep | 120 seconds | Cycle through 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode stays awake. |
+| Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode stays awake. |
 | Sleep now | | Return to the underlying reading page or library and enter deep sleep immediately. |
 | Done | | Return without sleeping. |
 
-The screen stays visible in deep sleep. **Press and release the wheel centre or IO21 to wake**. The first press wakes the reader without turning a page. Allow time to reopen the book before the next press. The reader resumes the previous page after a button wake even if Resume on boot is off. A checksum retained in RTC memory lets the firmware skip the first physical refresh when the restored pixels match. A full power cycle redraws the saved view. Settings, error messages and Wi-Fi credentials are temporary screens.
+The screen stays visible in deep sleep. **Move the wheel up or tap IO21 to wake**. The first action wakes the reader without turning a page. Allow time to reopen the book before the next press. The reader resumes the previous page after a button wake even if Resume on boot is off. A checksum retained in RTC memory lets the firmware skip the first physical refresh when the restored pixels match. A full power cycle redraws the saved view. Settings, error messages and Wi-Fi credentials are temporary screens.
 
-The reader finishes pending saves and unmounts the card before sleeping. If a save fails, it skips sleep to keep the unsaved position in memory. GPIO 21 and the centre contact on GPIO 10 are active-low EXT1 wake sources. When changing the input configuration, keep at least one wake-capable button. The direction pins 39 and 48 cannot wake the ESP32-S3 through EXT1.
+The reader finishes pending saves and unmounts the card before sleeping. If a save fails, it skips sleep to keep the unsaved position in memory. GPIO 21 and the Up contact on GPIO 10 are active-low EXT1 wake sources. When changing the input configuration, keep at least one wake-capable button. Down (GPIO 39) and Press (GPIO 48) cannot wake the ESP32-S3 through EXT1.
 
 ## Storage and page turns
 
@@ -86,7 +86,7 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 1. Read several pages in book A, switch to B, then reopen A. Check both page footers.
 2. Restart from a reading page. Verify the library does not flash first. Restart from the library and check the highlighted book.
-3. Set Idle sleep to 30 seconds. Wait for the serial sleep message. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
+3. Set Idle sleep to 10 seconds. Wait for the serial sleep message. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
 4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.
 5. Keep Wi-Fi mode open beyond the timeout and verify the upload page still works. Measure battery current in sleep on the physical board.
 

@@ -33,6 +33,9 @@ static void press(int samples, reader_key_t action)
 int main(void)
 {
     wheel.blocked = true;
+    quiet(WHEEL_UP, 250);
+    quiet(0, 5);
+    wheel.blocked = true;
     quiet(WHEEL_PRESS, 1100);
     quiet(0, 5);
     for (int i = 0; i < 16; ++i) quiet(i % 2 ? 0 : WHEEL_UP, 1);

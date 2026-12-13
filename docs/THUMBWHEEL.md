@@ -5,9 +5,9 @@ The ESP32-WROOM test established that this MP3-style wheel uses the **side tab m
 | Contact | ESP32-WROOM test | LilyGO reader |
 |---|---|---|
 | Side tab C | GND | **GND** |
-| Up, terminal 3 | GPIO25 | **IO48** |
+| Up, terminal 3 | GPIO25 | **IO10** |
 | Down, terminal 1 | GPIO26 | **IO39** |
-| Press, centre terminal 2 | GPIO27 | **IO10** |
+| Press, centre terminal 2 | GPIO27 | **IO48** |
 
 In the seller's rear view, with the wheel at the top, the bottom pads run **3, 2, 1** from left to right. The PCB footprint is mirrored. Follow the direction wires proven on the [prototype](../thumbwheel_test/README.md) if the orientation differs.
 
@@ -17,9 +17,9 @@ On the [V2.3 schematic](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp3
 
 | Wheel | Header pin | Schematic label | GPIO |
 |---|---|---|---|
-| Up | 23 | SCLK | 48 |
+| Up | 19 | MOSI | 10 |
 | Down | 24 | CS | 39 |
-| Press | 19 | MOSI | 10 |
+| Press | 23 | SCLK | 48 |
 | Common | 25 | GND | Ground |
 
 Use the SPI clock at pin 23 beside CS. The I²C SCL at pin 5 is GPIO17. Avoid connector P5 for the wheel. Its nets 15 and 16 go to GPIO15 and GPIO16 and also to the microSD socket J4.
@@ -27,7 +27,7 @@ Use the SPI clock at pin 23 beside CS. The I²C SCL at pin 5 is GPIO17. Avoid co
 1. Disconnect USB and the battery from the reader and disconnect the prototype completely. Check the [LilyGO S3 Lite pinout](https://wiki.lilygo.cc/products/t5-series/t5-e-paper-s3-lite/) against the board revision. These GPIO numbers refer to signal labels, not header positions.
 2. Connect the four wires above. Use the actual C tab for ground. Leave 3V3 and 5V unconnected. The firmware enables internal pull-ups. Avoid sharing these pins with another SPI accessory.
 3. Insulate the joints, check for bridges and secure the wires. Keep IO21 accessible. Leave IO00 and RST alone.
-4. Flash the ESP32-S3 project from the reader root. Check the startup log for `Wheel up GPIO48, down GPIO39, press GPIO10`. The external wheel option is enabled by default in **Reader buttons**.
+4. Flash the ESP32-S3 project from the reader root. Check the startup log for `Wheel up GPIO10, down GPIO39, press GPIO48`. The external wheel option is enabled by default in **Reader buttons**.
 
 ## Controls
 
@@ -46,4 +46,4 @@ Release the centre to act. A direction fires once on stable contact. Return to i
 
 - Look for one `wheel up`, `wheel down` or `wheel press` log per action. Check that the book advances once per detent. If reversed, swap the direction wires with power disconnected.
 - Test opening and resuming a book, selecting settings and using Wi-Fi with the microSD inserted.
-- Choose Sleep now. Press and release the wheel centre to wake, then repeat with IO21. Neither wake press should navigate. The [ESP32-S3 GPIO table](https://docs.espressif.com/projects/esp-idf/en/v5.5.1/esp32s3/api-reference/peripherals/gpio.html) identifies IO10 and IO21 as RTC pins. IO39 and IO48 cannot wake the device through EXT1.
+- Choose Sleep now. Move the wheel up and release to wake, then repeat with IO21. Neither wake press should navigate. The [ESP32-S3 GPIO table](https://docs.espressif.com/projects/esp-idf/en/v5.5.1/esp32s3/api-reference/peripherals/gpio.html) identifies IO10 and IO21 as RTC pins. IO39 and IO48 cannot wake the device through EXT1.

@@ -82,7 +82,7 @@ Target DRM-free, reflowable EPUB 2 and 3 prose. No desktop conversion required. 
 
 See the [thumbwheel guide](THUMBWHEEL.md) for the three independent active-low contacts on IO48, IO39 and IO10. GPIO 21 retains the [single-button controls](../README.md#buttons). The local driver drives GPIO 0 as CFG_STR. Leave BOOT and reset dedicated.
 
-Trigger page turns on a debounced direction change. Resolve centre actions on release so a long press cannot also select. Keep logical key events independent of the physical input. Verify the wheel centre and GPIO 21 both wake the reader without emitting the wake press.
+Trigger page turns on a debounced direction change. Resolve centre actions on release so a long press cannot also select. Keep logical key events independent of the physical input. Verify wheel Up (GPIO 10) and GPIO 21 both wake the reader without emitting the wake press.
 
 ### Books and settings
 

@@ -98,14 +98,19 @@ static FILE *session_slot(unsigned slot, const char *mode)
     return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
 }
 
+enum { SESSION_VERSION = 2, DEFAULT_SLEEP_SECONDS = 10 };
+
 static session_record_t latest_session(void)
 {
-    session_record_t best = {.version = 1, .session = {.resume_on_boot = 1, .sleep_seconds = 120}};
+    session_record_t best = {
+        .version = SESSION_VERSION,
+        .session = {.resume_on_boot = 1, .sleep_seconds = DEFAULT_SLEEP_SECONDS},
+    };
     for (unsigned slot = 0; slot < 2; ++slot) {
         FILE *file = session_slot(slot, "rb");
         if (!file) continue;
         session_record_t r;
-        if (fread(&r, sizeof(r), 1, file) == 1 && r.version == 1 &&
+        if (fread(&r, sizeof(r), 1, file) == 1 && (r.version == 1 || r.version == SESSION_VERSION) &&
             r.crc == session_checksum(&r) && r.sequence > best.sequence &&
             r.session.path[sizeof(r.session.path) - 1] == 0 &&
             r.session.sleep_seconds <= 3600 && r.session.reading <= 1 &&
@@ -117,14 +122,20 @@ static session_record_t latest_session(void)
 
 reader_session_t settings_load_session(void)
 {
-    return latest_session().session;
+    session_record_t r = latest_session();
+    // Only migrate the original two-minute default. A later selection of
+    // 120 seconds in Settings must survive reboot.
+    if (r.version == 1 && r.session.sleep_seconds == 120)
+        r.session.sleep_seconds = DEFAULT_SLEEP_SECONDS;
+    return r.session;
 }
 
 esp_err_t settings_save_session(const reader_session_t *session)
 {
     if (mkdir(READER_PROGRESS_DIR, 0755) != 0 && errno != EEXIST) return ESP_FAIL;
     session_record_t r = latest_session();
-    if (r.sequence && memcmp(&r.session, session, sizeof(*session)) == 0) return ESP_OK;
+    if (r.version == SESSION_VERSION && r.sequence && memcmp(&r.session, session, sizeof(*session)) == 0) return ESP_OK;
+    r.version = SESSION_VERSION;
     r.session = *session;
     r.sequence++;
     r.crc = session_checksum(&r);
