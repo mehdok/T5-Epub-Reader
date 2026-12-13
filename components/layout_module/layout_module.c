@@ -290,7 +290,7 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
 void layout_battery(uint8_t *pixels, int mv)
 {
     // Approximate bands for a single 4.2 V LiPo under light load.
-    int bars = (mv >= 3550) + (mv >= 3700) + (mv >= 3820) + (mv >= 4000);
+    int bars = (mv >= 3550) + (mv >= 3700) + (mv >= 3820) + (mv >= 4150);
     for (int x = 0; x < 44; ++x) {
         // Portrait y=920..941 maps to native x=18..39, exactly 11 bytes.
         memset(pixels + (BATTERY_X + x) * (LAYOUT_NATIVE_WIDTH / 2) + 9, 0xff, 11);

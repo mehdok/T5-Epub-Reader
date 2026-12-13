@@ -103,12 +103,15 @@ static void test_battery(void)
     uint8_t *page = guarded_page + 1;
     layout_page(page, "Page", 0, "Chapter 1000    Page 12345");
     memcpy(other_page, page, sizeof(other_page));
-    const int levels[] = {3400, 3550, 3700, 3820, 4000};
-    for (int i = 4; i >= 0; --i) {
-        layout_battery(page, levels[i]);
+    const struct { int mv, bars; } cases[] = {
+        {4200, 4}, {4150, 4}, {4149, 3}, {4000, 3}, {3820, 3},
+        {3700, 2}, {3550, 1}, {3400, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        layout_battery(page, cases[i].mv);
         for (int bar = 0; bar < 4; ++bar) {
             size_t index = (462 + 5 + bar * 8) * (LAYOUT_NATIVE_WIDTH / 2) + 14;
-            assert(page[index] == (bar < i ? 0x00 : 0xff));
+            assert(page[index] == (bar < cases[i].bars ? 0x00 : 0xff));
         }
         assert(page[462 * (LAYOUT_NATIVE_WIDTH / 2) + 14] == 0);
     }
