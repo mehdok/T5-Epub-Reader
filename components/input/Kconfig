@@ -1,0 +1,21 @@
+menu "Reader buttons (active low)"
+config READER_THUMBWHEEL
+    bool "External thumbwheel on GPIO48 / GPIO39 / GPIO10"
+    default y
+    help
+        Connect side terminal C to GND. The three independent active-low
+        signals are up (48), down (39) and centre (10). The centre button
+        also wakes the reader. The onboard controls remain active.
+config READER_NEXT_GPIO
+    int "Next GPIO"
+    range 1 48
+    default 21
+config READER_PREV_GPIO
+    int "Previous GPIO (-1 for hold Next)"
+    range -1 48
+    default -1
+config READER_SELECT_GPIO
+    int "Menu GPIO (-1 for extended hold Next)"
+    range -1 48
+    default -1
+endmenu

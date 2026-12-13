@@ -1,0 +1,97 @@
+# LilyGO T5 4.7-inch S3 EPUB reader
+
+First hardware-test build for the non-touch 960 × 540 panel. The reader draws English prose directly into packed 4-bit grayscale surfaces. It uses ESP-IDF 5.5.1, the [local clock driver port](components/epd_driver/README.md) and [27 px Libre Baskerville glyphs](components/layout_module/FONT_LICENSE.txt).
+
+All project firmware sources are C. The web page uses HTML, CSS and JavaScript running in the browser. ESP-IDF links its C++ startup and guard objects and the Wi-Fi adapter links SDK NVS internals even with Wi-Fi NVS storage disabled. The reader uses RAM for network configuration and microSD for progress. There is no Arduino or LVGL dependency.
+
+## Build and run
+
+Activate the ESP-IDF 5.5.1 environment. Defaults select ESP32-S3, 16 MB flash, octal PSRAM and USB Serial/JTAG. Verify the board revision and USB port before flashing.
+
+```sh
+idf.py build
+idf.py -p PORT flash monitor
+```
+
+Replace PORT with the connected serial device. If the component manager cannot query processes in a restricted environment, use `IDF_COMPONENT_MANAGER=0 idf.py build`. All sources are available locally.
+
+1. Use a FAT32 microSD card with a Master Boot Record (MBR) partition map. Put DRM-free English EPUBs directly in the `books` directory at the root. The firmware never formats the card.
+2. Insert the card and boot. The reader restores the last open book or the selected entry in a library of up to 64 filenames. Each book has its own saved position.
+3. Use the controls below. If the library is empty, press any key to retry. Return to the library before removing the card. Use Back to rescan after swapping cards.
+
+### Mount error 13 on macOS
+
+The ESP-IDF 5.5.1 FatFs configuration has GPT partition discovery disabled (`FF_LBA64=0`). A FAT32 volume on a GUID partition map can mount on macOS and still return error 13 on the reader. In Disk Utility, choose **View → Show All Devices** and inspect the physical card's partition map. If it is GUID, back up the card before changing it. Erasing the entire card with **Master Boot Record** and **MS-DOS (FAT)** removes all existing data. Erasing only the volume leaves the partition map in place.
+
+## Transfer books over Wi-Fi
+
+1. Open the library. The web page can start without a mounted card and will show a storage warning. File operations require a writable FAT microSD card. A blank formatted card works. Transfer mode creates the books folder if needed.
+2. Hold the user button (GPIO 21) for 4 seconds and release. Leave BOOT and RST alone. You can also hold the centre of the wheel for 4 seconds. If reading, return to the library first.
+3. Join the **Reader-XXXX** Wi-Fi network using the fresh password on the e-paper display. Stay connected if the phone reports no internet. Only one device can join at a time.
+4. Type the displayed HTTP address into a browser, normally **http://192.168.4.1**. The reader serves the entire page locally. No router, app or cloud service is needed.
+5. Drop files or choose multiple EPUBs. The page shows progress, filenames and sizes. Search, download, rename or delete books. Renaming changes the progress key. A confirmed deletion permanently removes the EPUB.
+6. Wait for the upload summary or download to finish. Press any reader button to stop the server, turn off Wi-Fi and rescan the card.
+
+The password grants full access to the book manager for this session. Keep it private. The network uses WPA2 and the local page uses HTTP. Transfer mode remains on until you exit or reset the reader. A phone may remember the old password on the next visit. Forget the network and rejoin with the new password if needed.
+
+Uploads run sequentially, with a 32 MiB limit per EPUB and a 64-book library limit. Names must be valid FAT filenames ending in .epub, at most 255 UTF-8 bytes. The server stages each upload in a hidden .part file and checks the first spine chapter with the reader parser before renaming it. It rejects duplicate destinations. A power loss may leave a .part file. Remove leftover files manually with a card reader while the device is off. Do not remove the card during transfers.
+
+## Buttons
+
+The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO48 for Up, IO39 for Down, IO10 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
+
+The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the panel configuration latch. Leave BOOT and reset alone. The following hold times apply to GPIO 21. Release to act.
+
+| Duration | Library | Reading |
+|---|---|---|
+| Under 0.5 s | Next book | Next page |
+| 0.5 to under 1.2 s | Previous book | Previous page |
+| 1.2 to under 2 s | Open | Library |
+| 2 to under 3 s | Rescan | Library |
+| 3 to under 5 s | Wi-Fi transfer | Library |
+| 5 s or more | Settings | Settings |
+
+Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or return to the library. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
+
+## Resume and sleep settings
+
+Hold **IO21 or the wheel centre for 6 seconds** in a book or the library and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Changes save immediately to the inserted card.
+
+| Setting | Default | Behaviour |
+|---|---|---|
+| Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
+| Idle sleep | 120 seconds | Cycle through 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode stays awake. |
+| Sleep now | | Return to the underlying reading page or library and enter deep sleep immediately. |
+| Done | | Return without sleeping. |
+
+The screen stays visible in deep sleep. **Press and release the wheel centre or IO21 to wake**. The first press wakes the reader without turning a page. Allow time to reopen the book before the next press. The reader resumes the previous page after a button wake even if Resume on boot is off. A checksum retained in RTC memory lets the firmware skip the first physical refresh when the restored pixels match. A full power cycle redraws the saved view. Settings, error messages and Wi-Fi credentials are temporary screens.
+
+The reader finishes pending saves and unmounts the card before sleeping. If a save fails, it skips sleep to keep the unsaved position in memory. GPIO 21 and the centre contact on GPIO 10 are active-low EXT1 wake sources. When changing the input configuration, keep at least one wake-capable button. The direction pins 39 and 48 cannot wake the ESP32-S3 through EXT1.
+
+## Storage and page turns
+
+SDSPI uses MISO 16, MOSI 15, SCLK 11 and CS 42. The firmware creates a `reader` directory on the card. The firmware saves the chapter and page-start text offset after each successful page presentation. It skips unchanged positions. Two checksummed records alternate per book. A separate pair of session records stores the selected path, reading or library view and settings. Recovery uses the newest valid record. Losing power during a write may restore the previous checkpoint. A missing or unreadable book falls back to the library. The key uses file path, size and modification time. Replacing or renaming a file may reset progress. Save failures are logged over serial.
+
+The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. Each physical refresh clears the screen before drawing.
+
+## Verification
+
+Run `tests/run_host.sh` with a C17 compiler, sanitizer support, zlib and Python 3 for fixture generation. Tests cover packed rendering, pagination, navigation, checkpoint recovery and [EPUB fixtures](components/epub_module/tests/README.md). Host zlib stands in for the ESP32-S3 ROM inflater. Run `node tests/web_ui_test.js` to exercise the page logic with simulated requests. On hardware, check one upload and download byte-for-byte, try a duplicate and an interrupted upload, confirm rename and deletion on a test copy, then exit and reopen transfer mode.
+
+For a hardware baseline, enable **Reader display benchmark** in menuconfig and set the turn count to 2 for a smoke test or 100 for timing. Rebuild and flash. The boot test alternates two pre-rendered pages, then starts the library. Set the count back to zero for normal use.
+
+Check orientation and residual text. Inspect serial logs for PSRAM size, input pins, dispatch, clear, draw, transfer and power timing in microseconds. Check next/back across chapter boundaries, fast taps, missing media, rescan, and resume after reboot. Software completion cannot establish optical settling time.
+
+### On-device resume checks
+
+1. Read several pages in book A, switch to B, then reopen A. Check both page footers.
+2. Restart from a reading page. Verify the library does not flash first. Restart from the library and check the highlighted book.
+3. Set Idle sleep to 30 seconds. Wait for the serial sleep message. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
+4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.
+5. Keep Wi-Fi mode open beyond the timeout and verify the upload page still works. Measure battery current in sleep on the physical board.
+
+## Current limits
+
+This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations, font settings, a chapter menu and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
+
+Physical controls, panel timing, Wi-Fi transfers, SD communication, ROM decompression and power behavior still need on-device verification.

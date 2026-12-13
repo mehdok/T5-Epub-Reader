@@ -1,0 +1,11 @@
+/build*/
+/cmake-build-*/
+/sdkconfig
+/sdkconfig.old
+/managed_components/
+.idea/
+.DS_Store
+
+/thumbwheel_test/cmake-build-*/
+/thumbwheel_test.zip
+/reader-git-metadata/

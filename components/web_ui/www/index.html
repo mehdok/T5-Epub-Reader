@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reader · Library</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#203d36;--green:#176451;--line:#d6ded7;--muted:#556a63;--paper:#fbfaf6}
+body{margin:0 auto;padding:0 24px 48px;max-width:950px;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,.row,.tools,.actions,.brand,footer{display:flex;align-items:center;gap:12px}
+header,footer,.tools{justify-content:space-between}
+header{height:80px;border-bottom:1px solid var(--line)}
+.brand{font: bold 24px Georgia,serif}
+svg{width:34px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linejoin:round}
+small,footer,#count{color:var(--muted);font-size:14px}
+h1,h2,p{margin:0}
+h1{font:normal clamp(38px,6vw,56px)/1.15 Georgia,serif;letter-spacing:-1.6px;margin:38px 0 8px}
+h2{font:normal 26px Georgia,serif}
+button,input{font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:white;color:var(--ink)}
+button{cursor:pointer;font-size:14px;font-weight:600;min-height:42px}
+button:hover{border-color:var(--green);background:#e5eee7}
+button:disabled{opacity:.55;cursor:wait}
+.primary{background:var(--green);color:white;border-color:transparent;padding-inline:22px}
+.primary:hover{background:#104c3f}
+.danger{color:#99372f}
+:focus-visible{outline:3px solid #ca8d30;outline-offset:3px}
+#drop{margin-top:24px;padding:26px;background:#edf3ed;border:1.5px dashed #91ae9e;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+#drop.over{background:#d2e8db;border-color:var(--green)}
+#drop small{display:block;margin-top:3px}
+#notice{min-height:42px;font-size:14px;padding:8px 0;overflow-wrap:anywhere;white-space:pre-line}
+progress{width:100%;accent-color:var(--green)}
+.tools{margin:10px 0 16px}
+input{width:min(245px,50%)}
+#list{border-block:1px solid var(--line)}
+.row{padding:18px 0}
+.row+.row{border-top:1px solid var(--line)}
+.spine{width:8px;height:44px;background:#5c907a;border-radius:2px;flex-shrink:0}
+.row:nth-child(3n+2) .spine{background:#c78654}
+.row:nth-child(3n) .spine{background:#7b86a3}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.info strong{font:normal 21px Georgia,serif}
+.info small{display:block;margin-top:4px}
+.actions{gap:6px;flex-wrap:wrap}
+.empty{text-align:center;padding:38px 10px;color:var(--muted)}
+footer{margin-top:24px}
+@media(max-width:650px){body{padding-inline:16px}header{height:66px}#drop{flex-direction:column;text-align:center;padding:20px}.row{flex-wrap:wrap}.actions{width:100%;margin-left:20px}.actions button{padding-inline:10px}.tools{flex-wrap:wrap}.tools input{width:100%}footer{align-items:flex-start}}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 7Q9 2 2 4v19q7-2 14 2 7-4 14-2V4Q23 2 16 7v18M6 9l6 1M6 13l6 1M26 9l-6 1M26 13l-6 1"/></svg>Reader</div><small>Wi-Fi transfer</small></header>
+<main>
+<h1>Your library</h1>
+<p id="count">Reading the microSD card…</p>
+<section id="drop"><div><strong>Drop EPUB files here</strong><small>Up to 32 MiB each · Existing files stay untouched</small></div>
+<button class="primary" id="choose">Choose files</button><input id="files" type="file" accept=".epub,application/epub+zip" multiple hidden></section>
+<progress id="progress" max="100" value="0" hidden aria-label="Upload progress"></progress>
+<div id="notice" role="status" aria-live="polite"></div>
+<div class="tools"><h2>Books on card</h2><input id="search" type="search" placeholder="Search filenames" aria-label="Search filenames"></div>
+<section id="list" aria-label="Books"></section>
+</main>
+<footer><span>When transfers finish, press a reader button to disconnect.</span><button id="refresh">Refresh</button></footer>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const list=byId('list'), notice=byId('notice'), progress=byId('progress'), drop=byId('drop');
+let books=[], busy=false, ready=false;
+function size(n){return n<1048576?Math.ceil(n/1024)+' KiB':(n/1048576).toFixed(1)+' MiB'}
+function report(text,problem=false){notice.textContent=text;notice.classList.toggle('danger',problem)}
+function headers(name,next){
+  const h={'X-Reader':'1'};
+  if(name) h['X-Book']=encodeURIComponent(name);
+  if(next) h['X-New-Name']=encodeURIComponent(next);
+  return h;
+}
+async function request(action,name,next){
+  const response=await fetch('/'+action,{headers:headers(name,next),method:['rename','delete'].includes(action)?'POST':'GET'});
+  if(!response.ok) throw Error(await response.text()||'Request failed.');
+  return response;
+}
+async function run(task){
+  if(busy)return;
+  busy=true;
+  document.querySelectorAll('button,input').forEach(el=>el.disabled=true);
+  report('');
+  try{await task()}catch(e){report(e.message||'Reconnect to the reader and refresh.',true)}
+  finally{
+    busy=false;progress.hidden=true;
+    document.querySelectorAll('button,input').forEach(el=>el.disabled=!ready);
+    byId('refresh').disabled=false;
+  }
+}
+async function refresh(){
+  let data;
+  try{
+    data=await (await request('books')).text();
+  }catch(e){
+    ready=false;books=[];list.replaceChildren();
+    byId('count').textContent='Library unavailable';
+    throw e;
+  }
+  ready=true;
+  books=data.split('\n').filter(Boolean).map(line=>{
+    const [bytes,name]=line.split('\t');return {name,bytes:Number(bytes)};
+  }).sort((a,b)=>a.name.localeCompare(b.name));
+  byId('count').textContent=books.length+' of 64 books · '+size(books.reduce((n,b)=>n+b.bytes,0))+' on microSD';
+  render();
+}
+function element(tag,text,cls){
+  const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el;
+}
+function render(){
+  list.replaceChildren();
+  const query=byId('search').value.toLowerCase();
+  for(const {name,bytes} of books){
+    if(!name.toLowerCase().includes(query))continue;
+    const row=element('article','','row'), info=element('div','','info'), actions=element('div','','actions');
+    info.append(element('strong',name.slice(0,-5)),element('small','EPUB · '+size(bytes)));
+    for(const action of ['Download','Rename','Delete']){
+      const button=element('button',action,action==='Delete'?'danger':'');
+      button.disabled=busy;
+      button.onclick=()=>run(()=>manage(action,name));
+      actions.append(button);
+    }
+    row.append(element('div','','spine'),info,actions);list.append(row);
+  }
+  if(!list.children.length)list.append(element('p',books.length?'No matching books.':'Choose an EPUB to add your first book.','empty'));
+}
+async function manage(action,name){
+  if(action==='Download'){
+    report('Downloading '+name+'…');
+    const blob=await (await request('download',name)).blob();
+    const a=element('a','');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);report('Download ready.');return;
+  }
+  let next;
+  if(action==='Rename'){
+    next=prompt('New filename. Renaming resets the saved reading position.',name);
+    if(!next||next===name)return;
+    if(!/\.epub$/i.test(next))next+='.epub';
+  }else if(!confirm('Permanently delete “'+name+'” from the microSD card?'))return;
+  await request(action.toLowerCase(),name,next);
+  await refresh();report(action==='Rename'?'Renamed to '+next+'.':'Deleted '+name+'.');
+}
+function send(file){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/upload');
+    for(const [key,value] of Object.entries(headers(file.name)))xhr.setRequestHeader(key,value);
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable)progress.value=100*e.loaded/e.total;
+      if(e.loaded===e.total)report('Checking '+file.name+'…');
+    };
+    xhr.onload=()=>xhr.status===200?resolve():reject(Error(xhr.responseText||'Upload failed.'));
+    xhr.onerror=()=>reject(Error('Transfer failed. Check the connection and filename.'));
+    xhr.send(file);
+  });
+}
+function upload(files){
+  const queue=Array.from(files);
+  if(!ready||!queue.length)return;
+  run(async()=>{
+    const failed=[];let saved=0;
+    for(const file of queue){
+      progress.hidden=false;progress.value=0;report('Uploading '+file.name+'…');
+      try{
+        if(!/\.epub$/i.test(file.name)||!file.size||file.size>32*1024*1024)throw Error('Choose an EPUB up to 32 MiB.');
+        if(books.some(b=>b.name.toLowerCase()===file.name.toLowerCase()))throw Error('Already in the library.');
+        if(books.length>=64)throw Error('Library full.');
+        await send(file);saved++;books.push({name:file.name,bytes:file.size});
+      }catch(e){failed.push(file.name+' — '+e.message)}
+    }
+    await refresh();report([saved+' uploaded.',...failed].join('\n'),failed.length>0);
+  });
+}
+byId('choose').onclick=()=>byId('files').click();
+byId('files').onchange=e=>{upload(e.target.files);e.target.value=''};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(!busy)upload(e.dataTransfer.files)};
+byId('search').oninput=render;
+byId('refresh').onclick=()=>run(refresh);
+run(refresh);
+</script>
+</html>

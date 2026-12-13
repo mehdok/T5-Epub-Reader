@@ -1,0 +1,6 @@
+menu "Reader display benchmark"
+config READER_BENCHMARK_TURNS
+    int "Alternate pre-rendered pages at boot (0 disables)"
+    range 0 1000
+    default 0
+endmenu

@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#define UI_NATIVE_WIDTH 960
+#define UI_NATIVE_HEIGHT 540
+#define UI_NATIVE_ROW_BYTES (UI_NATIVE_WIDTH / 2)
+#define UI_NATIVE_PAGE_BYTES (UI_NATIVE_ROW_BYTES * UI_NATIVE_HEIGHT)
+
+/** Initialize the panel before the first presentation. */
+esp_err_t ui_module_init(void);
+
+/**
+ * Present a native, row-major grayscale page. Each byte holds the even x
+ * pixel in bits 0–3 and the odd x pixel in bits 4–7. Zero is black, 15 is white.
+ * The display task is the sole caller. Keep the page immutable until return.
+ */
+esp_err_t ui_module_present(const uint8_t *pixels);

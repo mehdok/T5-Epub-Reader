@@ -1,0 +1,345 @@
+#include "coordinator.h"
+#include "coordinator_events.h"
+#include "app_reader.h"
+#include "display_manager.h"
+#include "input.h"
+#include "wifi_module.h"
+#include "web_ui.h"
+#include "layout_module.h"
+#include "settings.h"
+#include "storage_module.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_sleep.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "sdkconfig.h"
+#include <stdio.h>
+#include <string.h>
+
+static QueueHandle_t events;
+static library_t *library;
+static unsigned selected, current;
+static bool sharing, reading, menu, cached[3];
+static bool pending_progress, pending_session;
+static reader_session_t session;
+static unsigned option;
+enum { OPT_RESUME, OPT_TIMEOUT, OPT_SLEEP, OPT_DONE, OPTION_COUNT };
+_Static_assert(sizeof(session.path) >= BOOK_PATH_SIZE, "Session must fit library paths");
+static location_t shown;
+static char progress_path[BOOK_PATH_SIZE];
+static const char *TAG = "reader";
+
+static void post_key(reader_key_t key)
+{
+    app_event_t event = {key, esp_timer_get_time()};
+    if (!xQueueSend(events, &event, 0)) ESP_LOGW(TAG, "Input queue full");
+}
+
+// Save only locations that made it to the panel. Keep failed writes pending
+// so a sleep attempt cannot discard the most recent page.
+static bool checkpoint(void)
+{
+    if (pending_progress) {
+        esp_err_t err = settings_save(progress_path, shown);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Progress save failed: %s", esp_err_to_name(err));
+            return false;
+        }
+        pending_progress = false;
+    }
+    if (pending_session) {
+        esp_err_t err = settings_save_session(&session);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Session save failed: %s", esp_err_to_name(err));
+            return false;
+        }
+        pending_session = false;
+    }
+    return true;
+}
+
+static void remember_view(void)
+{
+    if (!library->count) return;
+    const char *path = library->path[selected];
+    if (session.reading != reading || strcmp(session.path, path)) {
+        memset(session.path, 0, sizeof(session.path));
+        strcpy(session.path, path);
+        session.reading = reading;
+        pending_session = true;
+    }
+    if (reading) {
+        strcpy(progress_path, path);
+        pending_progress = true;
+    }
+    checkpoint();
+}
+
+static bool message(const char *text, const char *footer, int64_t start)
+{
+    memset(cached, 0, sizeof(cached));
+    layout_page(display_manager_slot(0), text, 0, footer);
+    display_manager_submit(0, start);
+    esp_err_t result = display_manager_wait();
+    ESP_ERROR_CHECK_WITHOUT_ABORT(result);
+    return result == ESP_OK;
+}
+
+static void show_library(int64_t start)
+{
+    reading = false;
+    if (!library->count) {
+        message("Library\n\nNo books available.\n\nInsert a FAT microSD card with EPUB files in the books folder.\n\nTap to retry. Hold 4s for Wi-Fi, 6s for settings.",
+                "Waiting for microSD", start);
+        return;
+    }
+    char text[512], footer[48];
+    snprintf(text, sizeof(text), "Library\n\n%s\n\nUp / Down to browse.\nPress to open. Back to rescan.\nHold 4s for Wi-Fi, 6s for settings.",
+             library->path[selected] + strlen(BOOK_DIR));
+    snprintf(footer, sizeof(footer), "Book %u of %u", selected + 1, library->count);
+    if (message(text, footer, start)) remember_view();
+}
+
+static unsigned neighbor(int delta)
+{
+    return (current + 3 + delta) % 3;
+}
+
+static void present_page(int direction, int64_t start)
+{
+    if (!direction || app_reader_position().chapter != shown.chapter) {
+        memset(cached, 0, sizeof(cached));
+    } else {
+        current = neighbor(direction);
+        cached[neighbor(direction)] = false;
+    }
+    if (!cached[current]) app_reader_render(display_manager_slot(current), 0);
+    cached[current] = true;
+    display_manager_submit(current, start);
+    // Only the two other slots can be written while the panel owns current.
+    for (int delta = 1; delta >= -1; delta -= 2) {
+        unsigned slot = neighbor(delta);
+        if (!cached[slot] && app_reader_has_page(delta)) {
+            app_reader_render(display_manager_slot(slot), delta);
+            cached[slot] = true;
+        }
+    }
+    esp_err_t err = display_manager_wait();
+    if (err == ESP_OK) {
+        shown = app_reader_position();
+        reading = true;
+        remember_view();
+    } else {
+        ESP_LOGE(TAG, "Display failed: %s", esp_err_to_name(err));
+        show_library(esp_timer_get_time());
+    }
+}
+
+static bool open_selected(int64_t start)
+{
+    const char *path = library->path[selected];
+    esp_err_t err = app_reader_open(path, settings_load(path));
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Open failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    present_page(0, start);
+    return true;
+}
+
+static void scan(int64_t start, bool boot)
+{
+    selected = 0;
+    esp_err_t err = storage_scan(library);
+    if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
+    session = settings_load_session();
+    pending_session = pending_progress = false;
+    bool wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
+    for (unsigned i = 0; i < library->count; ++i) {
+        if (strcmp(session.path, library->path[i])) continue;
+        selected = i;
+        if (boot && session.reading && (wake || session.resume_on_boot) && open_selected(start)) return;
+        break;
+    }
+    show_library(start);
+}
+
+static void show_settings(int64_t start)
+{
+    menu = true;
+    char timeout[24], text[384];
+    if (session.sleep_seconds) snprintf(timeout, sizeof(timeout), "%u seconds", (unsigned)session.sleep_seconds);
+    else strcpy(timeout, "Off");
+    snprintf(text, sizeof(text),
+             "Settings\n\n%s Resume on boot: %s\n%s Idle sleep: %s\n%s Sleep now\n%s Done"
+             "\n\nWheel: move, press to select.\nIO21: tap to move, hold 1.5s to select.\nHold 2s to go back.",
+             option == OPT_RESUME ? ">" : " ", session.resume_on_boot ? "On" : "Off",
+             option == OPT_TIMEOUT ? ">" : " ", timeout,
+             option == OPT_SLEEP ? ">" : " ", option == OPT_DONE ? ">" : " ");
+    message(text, pending_session || pending_progress ? "Save failed" : "Settings", start);
+}
+
+static void close_settings(int64_t start)
+{
+    menu = false;
+    if (reading) present_page(0, start);
+    else show_library(start);
+}
+
+static void sleep_when_idle(void)
+{
+    if (sharing || uxQueueMessagesWaiting(events)) return;
+    if (!checkpoint()) {
+        if (menu) message("Could not save your place. Check the microSD card.", "Sleep cancelled", esp_timer_get_time());
+        return;
+    }
+    esp_err_t err = input_prepare_wakeup();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Skipping sleep: %s", esp_err_to_name(err));
+        if (menu) message("No wake button available or a button is held.", "Sleep cancelled", esp_timer_get_time());
+        return;
+    }
+    if (menu) close_settings(esp_timer_get_time());
+    if (!checkpoint() || uxQueueMessagesWaiting(events)) return;
+    err = storage_unmount();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
+        return;
+    }
+    ESP_LOGI(TAG, "Deep sleep, press the wake button to resume");
+    esp_deep_sleep_start();
+}
+
+static void handle_settings(app_event_t e)
+{
+    if (e.key == KEY_NEXT || e.key == KEY_PREV) {
+        option = (option + (e.key == KEY_NEXT ? 1 : OPTION_COUNT - 1)) % OPTION_COUNT;
+    } else if (e.key != KEY_SELECT || option == OPT_DONE) {
+        close_settings(e.accepted_us);
+        return;
+    } else if (option == OPT_SLEEP) {
+        sleep_when_idle();
+        return;
+    } else {
+        if (option == OPT_RESUME) session.resume_on_boot = !session.resume_on_boot;
+        else {
+            static const unsigned choices[] = {0, 30, 60, 120, 300, 600};
+            unsigned i = 0;
+            while (i < sizeof(choices) / sizeof(*choices) && choices[i] <= session.sleep_seconds) ++i;
+            session.sleep_seconds = choices[i % (sizeof(choices) / sizeof(*choices))];
+        }
+        pending_session = true;
+        checkpoint();
+    }
+    show_settings(e.accepted_us);
+}
+
+static void start_sharing(int64_t start)
+{
+    esp_err_t storage = storage_prepare_books();
+    if (storage != ESP_OK) {
+        ESP_LOGW(TAG, "Web library starting without storage: %s", esp_err_to_name(storage));
+    }
+    wifi_access_t access;
+    esp_err_t err = wifi_module_start(&access);
+    if (err == ESP_OK) err = web_ui_start(access.address, storage == ESP_OK);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi library startup failed: %s", esp_err_to_name(err));
+        wifi_module_stop();
+        message("Could not start Wi-Fi.\nPress Back to rescan.", esp_err_to_name(err), start);
+        return;
+    }
+    ESP_LOGI(TAG, "Wi-Fi library ready on %s at http://%s/", access.ssid, access.address);
+    sharing = true;
+    char text[384];
+    snprintf(text, sizeof(text),
+             "Wi-Fi library\n\nJoin this network\n%s\n\nPassword\n%s\n\nOpen in your browser\nhttp://%s\n\n%s",
+             access.ssid, access.password, access.address,
+             storage == ESP_OK ? "Finish transfers before leaving." : "microSD unavailable.");
+    message(text, "Press any key to exit", start);
+}
+
+static void handle(app_event_t e)
+{
+    // Do not touch the card until httpd_stop has joined the server task.
+    if (sharing) {
+        if (web_ui_stop() != ESP_OK) return;
+        wifi_module_stop();
+        sharing = false;
+        scan(e.accepted_us, false);
+        return;
+    }
+    if (menu) {
+        handle_settings(e);
+        return;
+    }
+    if (e.key == KEY_SETTINGS) {
+        option = OPT_RESUME;
+        show_settings(e.accepted_us);
+        return;
+    }
+    if (!reading && e.key == KEY_WEB) {
+        start_sharing(e.accepted_us);
+        return;
+    }
+    int delta = e.key == KEY_PREV ? -1 : 1;
+    if (reading) {
+        if (e.key == KEY_SELECT || e.key == KEY_BACK || e.key == KEY_WEB) {
+            checkpoint();
+            show_library(e.accepted_us);
+            return;
+        }
+        esp_err_t err = app_reader_turn(delta);
+        if (err == ESP_OK) present_page(delta, e.accepted_us);
+        else if (err != ESP_ERR_NOT_FOUND) {
+            checkpoint();
+            reading = false;
+            message("Cannot read the next section.\nCheck the card or try a different book.",
+                    esp_err_to_name(err), e.accepted_us);
+        }
+        return;
+    }
+    if (!library->count || e.key == KEY_BACK) {
+        scan(e.accepted_us, false);
+    } else if (e.key == KEY_SELECT) {
+        if (!open_selected(e.accepted_us))
+            message("Cannot open this EPUB.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
+    } else {
+        selected = (selected + library->count + delta) % library->count;
+        show_library(e.accepted_us);
+    }
+}
+
+static void run(void *arg)
+{
+#if CONFIG_READER_BENCHMARK_TURNS
+    layout_page(display_manager_slot(0), "Page A\n\nThe shore was quiet.", 0, "A");
+    layout_page(display_manager_slot(1), "Page B\n\nThe waves rolled up the beach, leaving a thin ribbon of seaweed on the sand.\n\nBeyond the headland a small sail appeared. It drew nearer in the morning sun.\n\n0123456789  ABCDEFGHIJKLM\nNOPQRSTUVWXYZ", 0, "B");
+    for (unsigned i = 0; i < CONFIG_READER_BENCHMARK_TURNS; ++i) {
+        display_manager_submit(i % 2, esp_timer_get_time());
+        ESP_ERROR_CHECK(display_manager_wait());
+    }
+#endif
+    scan(esp_timer_get_time(), true);
+    ESP_ERROR_CHECK(input_init(post_key));
+    while (true) {
+        app_event_t event;
+        TickType_t wait = sharing || !session.sleep_seconds ? portMAX_DELAY :
+                          pdMS_TO_TICKS(session.sleep_seconds * 1000U);
+        if (xQueueReceive(events, &event, wait)) handle(event);
+        else sleep_when_idle();
+    }
+}
+
+esp_err_t coordinator_init(void)
+{
+    events = xQueueCreate(12, sizeof(app_event_t));
+    library = heap_caps_calloc(1, sizeof(*library), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!events || !library) return ESP_ERR_NO_MEM;
+    esp_err_t err = app_reader_init();
+    if (err != ESP_OK) return err;
+    return xTaskCreate(run, "coordinator", 16384, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}

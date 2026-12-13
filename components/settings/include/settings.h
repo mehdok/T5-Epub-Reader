@@ -1,0 +1,15 @@
+#pragma once
+#include "app_types.h"
+#include "esp_err.h"
+location_t settings_load(const char *path);
+esp_err_t settings_save(const char *path, location_t location);
+
+typedef struct {
+    char path[280];
+    uint32_t reading;
+    uint32_t resume_on_boot;
+    uint32_t sleep_seconds;
+} reader_session_t;
+
+reader_session_t settings_load_session(void);
+esp_err_t settings_save_session(const reader_session_t *session);

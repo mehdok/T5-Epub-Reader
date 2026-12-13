@@ -1,0 +1,132 @@
+#include "settings.h"
+#include "esp_rom_crc.h"
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <inttypes.h>
+#include <errno.h>
+
+#ifndef READER_PROGRESS_DIR
+#define READER_PROGRESS_DIR "/sdcard/reader"
+#endif
+
+// Each checkpoint replaces only the older slot. A torn write fails the CRC.
+typedef struct {
+    uint32_t version, key, sequence;
+    location_t location;
+    uint32_t crc;
+} record_t;
+
+static uint32_t book_key(const char *path)
+{
+    struct stat info;
+    uint32_t key = esp_rom_crc32_le(0, (const uint8_t *)path, strlen(path));
+    if (stat(path, &info) == 0) {
+        uint32_t identity[] = {(uint32_t)info.st_size, (uint32_t)info.st_mtime};
+        key = esp_rom_crc32_le(key, (const uint8_t *)identity, sizeof(identity));
+    }
+    return key;
+}
+
+static uint32_t checksum(const record_t *record)
+{
+    return esp_rom_crc32_le(0, (const uint8_t *)record, offsetof(record_t, crc));
+}
+
+static FILE *open_slot(uint32_t key, unsigned slot, const char *mode)
+{
+    char name[48];
+    snprintf(name, sizeof(name), READER_PROGRESS_DIR "/%08" PRIx32 ".rd%u", key, slot);
+    return fopen(name, mode);
+}
+
+static record_t latest(uint32_t key)
+{
+    record_t best = {.version = 1, .key = key};
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        FILE *file = open_slot(key, slot, "rb");
+        if (!file) continue;
+        record_t r;
+        if (fread(&r, sizeof(r), 1, file) == 1 && r.version == 1 && r.key == key &&
+            r.crc == checksum(&r) && r.sequence > best.sequence) best = r;
+        fclose(file);
+    }
+    return best;
+}
+
+location_t settings_load(const char *path)
+{
+    return latest(book_key(path)).location;
+}
+
+static esp_err_t write_record(FILE *file, const void *record, size_t size)
+{
+    if (!file) return ESP_FAIL;
+    int ok = fwrite(record, size, 1, file) == 1 && fflush(file) == 0 && fsync(fileno(file)) == 0;
+    if (fclose(file)) ok = 0;
+    return ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t settings_save(const char *path, location_t location)
+{
+    if (mkdir(READER_PROGRESS_DIR, 0755) != 0 && errno != EEXIST) return ESP_FAIL;
+    record_t r = latest(book_key(path));
+    if (r.sequence && r.location.chapter == location.chapter && r.location.offset == location.offset)
+        return ESP_OK;
+    r.location = location;
+    r.sequence++;
+    r.crc = checksum(&r);
+    return write_record(open_slot(r.key, r.sequence % 2, "wb"), &r, sizeof(r));
+}
+
+// Keep session records separate so existing per-book checkpoints remain valid.
+typedef struct {
+    uint32_t version, sequence;
+    reader_session_t session;
+    uint32_t crc;
+} session_record_t;
+
+static uint32_t session_checksum(const session_record_t *r)
+{
+    return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(session_record_t, crc));
+}
+
+static FILE *session_slot(unsigned slot, const char *mode)
+{
+    return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
+}
+
+static session_record_t latest_session(void)
+{
+    session_record_t best = {.version = 1, .session = {.resume_on_boot = 1, .sleep_seconds = 120}};
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        FILE *file = session_slot(slot, "rb");
+        if (!file) continue;
+        session_record_t r;
+        if (fread(&r, sizeof(r), 1, file) == 1 && r.version == 1 &&
+            r.crc == session_checksum(&r) && r.sequence > best.sequence &&
+            r.session.path[sizeof(r.session.path) - 1] == 0 &&
+            r.session.sleep_seconds <= 3600 && r.session.reading <= 1 &&
+            r.session.resume_on_boot <= 1) best = r;
+        fclose(file);
+    }
+    return best;
+}
+
+reader_session_t settings_load_session(void)
+{
+    return latest_session().session;
+}
+
+esp_err_t settings_save_session(const reader_session_t *session)
+{
+    if (mkdir(READER_PROGRESS_DIR, 0755) != 0 && errno != EEXIST) return ESP_FAIL;
+    session_record_t r = latest_session();
+    if (r.sequence && memcmp(&r.session, session, sizeof(*session)) == 0) return ESP_OK;
+    r.session = *session;
+    r.sequence++;
+    r.crc = session_checksum(&r);
+    return write_record(session_slot(r.sequence % 2, "wb"), &r, sizeof(r));
+}

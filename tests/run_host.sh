@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+layout=components/layout_module
+compile() {
+    cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+       -I"$layout/include" -I"$layout/private_include" "$layout/layout_module.c" "$@"
+}
+compile "$layout/tests/test_layout.c" -o "$tmp/layout"
+"$tmp/layout"
+compile -Itests/host -Icomponents/app/include -Icomponents/app_types/include \
+    -Icomponents/epub_module/include tests/host/reader_test.c components/app/app_reader.c -o "$tmp/navigation"
+"$tmp/navigation"
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
+    '-DREADER_PROGRESS_DIR="reader"' -Itests/host -Icomponents/app_types/include \
+    -Icomponents/settings/include tests/host/progress_test.c components/settings/settings.c \
+    -lz -o "$tmp/progress"
+(cd "$tmp" && ./progress)
+CFLAGS="-g -fsanitize=address,undefined" python3 components/epub_module/tests/run.py
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Icomponents/web_ui/private_include components/web_ui/book_files.c tests/host/book_files_test.c \
+    -o "$tmp/book_files"
+"$tmp/book_files"
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Icomponents/input/private_include -Icomponents/app_types/include \
+    components/input/wheel.c tests/host/wheel_test.c -o "$tmp/wheel"
+"$tmp/wheel"
