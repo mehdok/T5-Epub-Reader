@@ -98,9 +98,29 @@ static void test_oversized_word(void)
     assert(layout_page(page, word, first_break, NULL) == sizeof(word) - 1);
 }
 
+static void test_battery(void)
+{
+    uint8_t *page = guarded_page + 1;
+    layout_page(page, "Page", 0, "Chapter 1000    Page 12345");
+    memcpy(other_page, page, sizeof(other_page));
+    const int levels[] = {3400, 3550, 3700, 3820, 4000};
+    for (int i = 4; i >= 0; --i) {
+        layout_battery(page, levels[i]);
+        for (int bar = 0; bar < 4; ++bar) {
+            size_t index = (462 + 5 + bar * 8) * (LAYOUT_NATIVE_WIDTH / 2) + 14;
+            assert(page[index] == (bar < i ? 0x00 : 0xff));
+        }
+        assert(page[462 * (LAYOUT_NATIVE_WIDTH / 2) + 14] == 0);
+    }
+    layout_battery(page, 0);
+    assert(memcmp(page, other_page, sizeof(other_page)) == 0);
+    assert(guarded_page[0] == 0x31 && guarded_page[LAYOUT_PAGE_BYTES + 1] == 0x73);
+}
+
 int main(void)
 {
     test_packed_portrait();
+    test_battery();
     test_text_equivalence();
     test_page_boundaries();
     test_oversized_word();

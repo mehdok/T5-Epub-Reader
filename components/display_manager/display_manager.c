@@ -1,3 +1,5 @@
+#include "battery_module.h"
+#include "layout_module.h"
 #include "display_manager.h"
 #include "ui_module.h"
 #include "esp_heap_caps.h"
@@ -28,7 +30,13 @@ static void present_task(void *arg)
         uint32_t crc = esp_rom_crc32_le(0, slots[job.slot], UI_NATIVE_PAGE_BYTES);
         bool unchanged = waking && retained_valid && crc == retained_crc;
         waking = false;
-        esp_err_t err = unchanged ? ESP_OK : ui_module_present(slots[job.slot]);
+        esp_err_t err = ESP_OK;
+        if (!unchanged) {
+            // Keep the cached page and wake checksum independent of battery voltage.
+            layout_battery(slots[job.slot], battery_module_read_mv());
+            err = ui_module_present(slots[job.slot]);
+            layout_battery(slots[job.slot], 0);
+        }
         retained_valid = err == ESP_OK;
         retained_crc = crc;
         if (unchanged) ESP_LOGI("display", "Reusing retained page");

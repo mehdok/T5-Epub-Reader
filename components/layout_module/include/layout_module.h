@@ -22,4 +22,7 @@ enum {
  */
 size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *footer);
 
+// Set the footer icon on a rendered page. Zero clears the reserved area.
+void layout_battery(uint8_t *pixels, int millivolts);
+
 #endif

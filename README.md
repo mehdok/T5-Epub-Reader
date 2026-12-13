@@ -4,6 +4,12 @@ First hardware-test build for the non-touch 960 × 540 panel. The reader draws E
 
 All project firmware sources are C. The web page uses HTML, CSS and JavaScript running in the browser. ESP-IDF links its C++ startup and guard objects and the Wi-Fi adapter links SDK NVS internals even with Wi-Fi NVS storage disabled. The reader uses RAM for network configuration and microSD for progress. There is no Arduino or LVGL dependency.
 
+## Battery indicator
+
+The footer shows a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
+
+Bars appear at 3.55, 3.70, 3.82 and 4.00 V. An empty outline means low voltage. The icon is hidden if the reading fails or is outside 2.00–4.35 V. USB power can inflate the estimate or give a reading with no battery attached. Use the board LEDs for charging status.
+
 ## Build and run
 
 Activate the ESP-IDF 5.5.1 environment. Defaults select ESP32-S3, 16 MB flash, octal PSRAM and USB Serial/JTAG. Verify the board revision and USB port before flashing.

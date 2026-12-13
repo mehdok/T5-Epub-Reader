@@ -10,6 +10,7 @@ enum {
     LAST_BASELINE = 881,
     LINE_HEIGHT = 36,
     PARAGRAPH_GAP = 9,
+    BATTERY_X = LAYOUT_NATIVE_HEIGHT - MARGIN - 44,
     FOOTER_RULE = 909,
     FOOTER_BASELINE = 941,
     FALLBACK_GLYPH_INDEX = '?' - ' ',
@@ -168,7 +169,7 @@ static const char *skip_horizontal_space(const char *text)
     return text;
 }
 
-static line_t measure_line(const char *text)
+static line_t measure_line(const char *text, int width)
 {
     const char *start = skip_horizontal_space(text);
     const char *cursor = start;
@@ -189,7 +190,7 @@ static line_t measure_line(const char *text)
         const glyph_t *glyph = next_glyph(&next);
         if (glyph != NULL) {
             advance += glyph->advance;
-            if (advance > TEXT_WIDTH && cursor != start) {
+            if (advance > width && cursor != start) {
                 if (wrap.next != start) {
                     return wrap;
                 }
@@ -266,7 +267,7 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
     const char *cursor = text + offset;
     int baseline = FIRST_BASELINE;
     while (*cursor != '\0' && baseline <= LAST_BASELINE) {
-        line_t line = measure_line(cursor);
+        line_t line = measure_line(cursor, TEXT_WIDTH);
         if (pixels != NULL) {
             draw_line(pixels, line, MARGIN, baseline);
         }
@@ -278,8 +279,27 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
         for (int x = MARGIN; x < LAYOUT_NATIVE_HEIGHT - MARGIN; ++x) {
             set_gray(pixels, x, FOOTER_RULE, 8);
         }
-        line_t line = measure_line(footer);
-        draw_line(pixels, line, (LAYOUT_NATIVE_HEIGHT - line.width) / 2, FOOTER_BASELINE);
+        line_t line = measure_line(footer, BATTERY_X - 10 - MARGIN);
+        int x = (LAYOUT_NATIVE_HEIGHT - line.width) / 2;
+        if (x + line.width > BATTERY_X - 10) x = BATTERY_X - 10 - line.width;
+        draw_line(pixels, line, x, FOOTER_BASELINE);
     }
     return (size_t)(skip_horizontal_space(cursor) - text);
+}
+
+void layout_battery(uint8_t *pixels, int mv)
+{
+    // Approximate bands for a single 4.2 V LiPo under light load.
+    int bars = (mv >= 3550) + (mv >= 3700) + (mv >= 3820) + (mv >= 4000);
+    for (int x = 0; x < 44; ++x) {
+        // Portrait y=920..941 maps to native x=18..39, exactly 11 bytes.
+        memset(pixels + (BATTERY_X + x) * (LAYOUT_NATIVE_WIDTH / 2) + 9, 0xff, 11);
+        if (mv < 2000 || mv > 4350) continue;
+        for (int y = 0; y < 22; ++y) {
+            bool outline = x < 40 && (x < 2 || x >= 38 || y < 2 || y >= 20);
+            bool terminal = x >= 40 && y >= 6 && y < 16;
+            bool fill = y >= 5 && y < 17 && x >= 5 && x < 5 + bars * 8 && (x - 5) % 8 < 6;
+            if (outline || terminal || fill) set_gray(pixels, BATTERY_X + x, 920 + y, 0);
+        }
+    }
 }
