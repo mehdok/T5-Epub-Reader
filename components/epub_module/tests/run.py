@@ -108,18 +108,31 @@ def run_tests(directory):
         with zipfile.ZipFile(path, "a") as archive:
             archive.writestr("EPUB/art work.jpg", b"sample")
 
+    rich = directory / "rich.epub"
+    write_fixture(rich, zipfile.ZIP_DEFLATED, "3.0", """<html><head>
+        <link rel="stylesheet" href="style.css"/><style>.slant {font-style: italic}</style></head>
+        <body><h2>Title</h2><p><strong>A<em>B</em></strong> C</p>
+        <ol start="4"><li><p>Item</p><ul><li>Bullet</li></ul></li><li>Next</li></ol>
+        <pre><code>  first\n\n\tsecond</code></pre><blockquote>Note</blockquote>
+        <p class="slant test" style="text-decoration: underline">Styled</p>
+        <img src="../art.png" alt="Diagram"/><figcaption>Caption</figcaption><hr/>
+        <table><tr><th>Pin</th><td>12</td></tr></table>
+        <a href="second.xhtml#target">Go</a><a href="https://example.org">External</a>
+        </body></html>""")
+    with zipfile.ZipFile(rich, "a") as archive:
+        archive.writestr("EPUB/Text/style.css", "/* test */ p.test {font-weight:700}")
     executable = directory / "test_epub"
     compiler = shlex.split(os.environ.get("CC", "cc"))
     flags = shlex.split(os.environ.get("CFLAGS", ""))
     subprocess.run([
         *compiler, "-std=c17", "-Wall", "-Wextra", "-Werror", *flags,
-        "-I", str(TESTS / "host_include"), "-I", str(COMPONENT / "include"),
+        "-I", str(COMPONENT.parent / "app_types/include"), "-I", str(TESTS / "host_include"), "-I", str(COMPONENT / "include"),
         "-I", str(COMPONENT / "private_include"),
-        *(COMPONENT / name for name in ("epub_module.c", "epub_contents.c", "epub_zip.c", "epub_xml.c")),
+        *(COMPONENT / name for name in ("epub_module.c", "epub_rich.c", "epub_contents.c", "epub_zip.c", "epub_xml.c")),
         TESTS / "test_epub.c", "-lz", "-o", executable,
     ], check=True)
     subprocess.run([executable, stored, deflated, large, bad_crc, traversal, bad_xml, directory / "nav2.epub", directory / "nav3.epub",
-                    directory / "cover2.epub", directory / "cover3.epub"], check=True)
+                    directory / "cover2.epub", directory / "cover3.epub", rich], check=True)
 
 
 if __name__ == "__main__":

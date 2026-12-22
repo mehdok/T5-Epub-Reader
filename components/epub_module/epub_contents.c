@@ -1,4 +1,5 @@
 #include "epub_module.h"
+#include "epub_rich.h"
 #include "epub_package.h"
 #include "esp_heap_caps.h"
 #include <stdlib.h>
@@ -214,7 +215,7 @@ static esp_err_t navigation(const epub_xml_event_t *e, void *ctx)
     return ESP_OK;
 }
 
-esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
+static esp_err_t read_package(const char *path, epub_contents_t *toc, const char *target, unsigned *index)
 {
     if (!path || !toc) return ESP_ERR_INVALID_ARG;
     memset(toc, 0, sizeof(*toc));
@@ -235,6 +236,20 @@ esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
     if (err == ESP_OK) err = epub_xml_parse(xml, size, spine, p);
     if (err == ESP_OK) err = epub_xml_parse(xml, size, manifest, p);
     free(xml);
+    if (target) {
+        if (err == ESP_OK) {
+            err = ESP_ERR_NOT_FOUND;
+            for (unsigned i = 0; i < p->count; ++i) {
+                if (strcmp(target,p->files[i])) continue;
+                *index = i;
+                err = ESP_OK;
+                break;
+            }
+        }
+        free(p);
+        fclose(file);
+        return err;
+    }
     trim(toc->title);
     if (err == ESP_OK) {
         for (unsigned i = 0; i < 2 && !toc->count; ++i) {
@@ -323,5 +338,20 @@ esp_err_t epub_metadata_read(const char *path, epub_metadata_t *metadata, char *
     if (metadata->has_cover && image)
         err = epub_zip_read(&zip, cover, 2U * 1024 * 1024, image, bytes);
     fclose(file);
+    return err;
+}
+
+
+esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
+{
+    return read_package(path, toc, NULL, NULL);
+}
+
+esp_err_t epub_resource_chapter(const char *book, const char *path, unsigned *index)
+{
+    epub_contents_t *toc = heap_caps_malloc(sizeof(*toc), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!toc) return ESP_ERR_NO_MEM;
+    esp_err_t err = read_package(book, toc, path, index);
+    free(toc);
     return err;
 }

@@ -3,11 +3,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "epub_module.h"
+#include "epub_rich.h"
+
+static rich_style_t at(rich_document_t *d, const char *text, const char *needle)
+{
+    const char *p = strstr(text,needle);
+    assert(p);
+    for (unsigned i = d->count; i; --i)
+        if (d->runs[i-1].start <= (size_t)(p-text)) return d->runs[i-1].style;
+    abort();
+}
 
 int main(int argc, char **argv)
 {
-    assert(argc == 11);
+    assert(argc == 12);
     for (int i = 1; i < 3; ++i) {
         char text[100];
         assert(epub_read_chapter(argv[i], 0, text, sizeof(text)) == ESP_OK);
@@ -55,6 +64,25 @@ int main(int argc, char **argv)
         assert(size == 6 && !memcmp(image, "sample", size));
         free(image);
     }
+    rich_document_t doc = {0};
+    assert(epub_read_document(argv[11],0,text,100000,NULL,&doc) == ESP_OK);
+    assert(doc.length == strlen(text) && doc.resource_count == 2);
+    assert(at(&doc,text,"Title").heading == 2);
+    assert(at(&doc,text,"AB").flags == RT_BOLD);
+    assert(at(&doc,text,"B C").flags == (RT_BOLD | RT_ITALIC));
+    assert(at(&doc,text,"Item").marker == 4 && at(&doc,text,"Next").marker == 5);
+    assert(at(&doc,text,"Bullet").marker == -1 && at(&doc,text,"Bullet").indent == 2);
+    assert(at(&doc,text,"  first\n\n\tsecond").flags == (RT_CODE | RT_PRE));
+    assert(at(&doc,text,"Styled").flags == (RT_BOLD | RT_ITALIC | RT_UNDERLINE));
+    assert(at(&doc,text,"Pin").flags == (RT_BOLD | RT_CELL));
+    assert(at(&doc,text,"Caption").flags & RT_CAPTION);
+    assert(at(&doc,text,"Note").flags & RT_QUOTE);
+    assert(!strcmp(doc.resources[0].path,"EPUB/art.png") && doc.resources[0].image);
+    unsigned destination;
+    assert(epub_resource_chapter(argv[11],doc.resources[1].path,&destination) == ESP_OK);
+    assert(destination == 1 && !strcmp(doc.resources[1].fragment,"target"));
+    assert(epub_read_document(argv[11],0,text,4,NULL,&doc) == ESP_ERR_INVALID_SIZE && !doc.count);
+    epub_document_clear(&doc);
     free(text);
     puts("EPUB fixtures passed");
     return 0;
