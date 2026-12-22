@@ -8,6 +8,7 @@
 #include "wifi_module.h"
 #include "web_ui.h"
 #include "layout_module.h"
+#include "typography.h"
 #include "library_nav.h"
 #include "esp_attr.h"
 #include "settings.h"
@@ -35,6 +36,7 @@ static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
 static settings_menu_t controls;
+static typography_t preview;
 _Static_assert(sizeof(session.path) >= BOOK_PATH_SIZE, "Session must fit library paths");
 static location_t shown;
 static char progress_path[BOOK_PATH_SIZE];
@@ -225,6 +227,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Open the last book on startup. Each book keeps its place.",
         "Full clears and redraws every page in grayscale.",
         "After this many partial turns the next page gets a full refresh.",
+        "Compare fonts on a sample. Reading settings stay unchanged.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
         "Clear the entire screen once and redraw Settings.",
@@ -269,6 +272,13 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         view.help = "Save failed. Done retries. Hold Back to exit without saving.";
     if (notice) view.help = notice;
     memset(cached, 0, sizeof(cached));
+    if (controls.preview) {
+        layout_typography(display_manager_slot(0), &preview, reading ? app_reader_sample() : NULL);
+        // Keep the selected threshold intact even if menu navigation uses Fast.
+        if (!preview.choice[TYPE_INK]) options.limit = 0;
+        display_manager_submit_view(0, start, DISPLAY_TYPOGRAPHY, options);
+        return display_manager_wait();
+    }
     layout_settings(display_manager_slot(0), &view);
     return present_menu(DISPLAY_SETTINGS, start, options);
 }
@@ -278,7 +288,7 @@ static void show_settings(int64_t start, display_action_t action)
     esp_err_t err = render_settings(start, action, NULL);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Settings display failed: %s", esp_err_to_name(err));
-        controls.confirming = controls.start_selected = false;
+        controls.preview = controls.confirming = controls.start_selected = false;
         ESP_ERROR_CHECK_WITHOUT_ABORT(render_settings(esp_timer_get_time(), DISPLAY_FORCE,
             action == DISPLAY_CLEAN ? "Cleaning failed. Try Refresh now." : "Display error. Please retry."));
     }
@@ -329,7 +339,14 @@ static void enter_sleep(bool manual)
 static void handle_settings(app_event_t e)
 {
     display_action_t action = DISPLAY_AUTO;
-    if (e.key == KEY_NEXT || e.key == KEY_PREV) {
+    if (controls.preview) {
+        if (e.key == KEY_NEXT || e.key == KEY_PREV)
+            typography_move(&preview, e.key == KEY_NEXT ? 1 : -1);
+        else if (e.key == KEY_SELECT)
+            preview.field = (preview.field + 1) % TYPE_FIELDS;
+        else
+            controls.preview = false;
+    } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
     } else if (controls.confirming) {
         if (menu_confirm(&controls, e.key == KEY_SELECT)) action = DISPLAY_CLEAN;
@@ -340,6 +357,12 @@ static void handle_settings(app_event_t e)
         }
         close_settings(e.accepted_us);
         return;
+    } else if (controls.option == OPT_TYPOGRAPHY) {
+        controls.preview = true;
+        preview = (typography_t){.choice = {
+            [TYPE_SIZE] = 1, [TYPE_LEADING] = 1, [TYPE_MARGIN] = 1,
+            [TYPE_INK] = session.page_refresh == PAGE_FAST && CONFIG_READER_PARTIAL_LIMIT ? 2 : 0,
+        }};
     } else if (controls.option == OPT_SLEEP) {
         enter_sleep(true);
         return;

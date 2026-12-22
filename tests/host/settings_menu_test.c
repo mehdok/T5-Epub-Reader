@@ -17,7 +17,7 @@ int main(void)
     menu_move(&m, 1, &session, 10);
     assert(m.option == OPT_PAGE_MODE && !page_limit(&session, 10));
     menu_move(&m, 1, &session, 10);
-    assert(m.option == OPT_MODE);
+    assert(m.option == OPT_TYPOGRAPHY);
     menu_change(&session, OPT_PAGE_MODE, 10);
     assert(session.page_refresh == PAGE_REDUCED && page_limit(&session, 10) == 10);
     menu_move(&m, -1, &session, 10);
@@ -51,6 +51,8 @@ int main(void)
     m.option = OPT_MODE;
     menu_move(&m, 1, &session, 10);
     assert(m.option == OPT_REFRESH);
+    menu_move(&m, -1, &session, 0);
+    assert(m.option == OPT_TYPOGRAPHY);
     menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_RESUME);
     menu_change(&session, OPT_MODE, 10);

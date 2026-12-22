@@ -37,6 +37,23 @@ typedef struct {
 } composition_t;
 
 #include "layout_font_data.h"
+#include "typography.h"
+#include "type_data.h"
+
+typedef struct {
+    const glyph_t *glyphs;
+    const uint8_t *bitmap;
+    size_t count;
+} font_t;
+
+#define FONT(g, b) {g, b, sizeof(g) / sizeof((g)[0])}
+#define FACE(i, size) FONT(glyphs_##i##_##size, pixels_##i##_##size)
+#define SIZES(i) {FACE(i, 23), FACE(i, 27), FACE(i, 31)}
+static const font_t faces[][3] = {
+    {FACE(0, 23), FONT(font_glyphs, font_bitmap), FACE(0, 31)},
+    SIZES(1), SIZES(2), SIZES(3), SIZES(4), SIZES(5)
+};
+static const font_t *const ui_font = &faces[0][1];
 
 typedef struct {
     const char *start;
@@ -119,7 +136,7 @@ static bool is_combining(uint32_t codepoint)
            (codepoint >= 0xfe20 && codepoint <= 0xfe2f);
 }
 
-static const glyph_t *next_glyph(const char **cursor)
+static const glyph_t *next_glyph(const char **cursor, const font_t *font)
 {
     uint32_t codepoint = decode(cursor);
     const char *lookahead = *cursor;
@@ -141,23 +158,23 @@ static const glyph_t *next_glyph(const char **cursor)
     default: break;
     }
     if (codepoint >= ' ' && codepoint <= '~') {
-        return &font_glyphs[codepoint - ' '];
+        return &font->glyphs[codepoint - ' '];
     }
 
     size_t first = '~' - ' ' + 1;
-    size_t last = sizeof(font_glyphs) / sizeof(font_glyphs[0]);
+    size_t last = font->count;
     while (first < last) {
         size_t mid = first + (last - first) / 2;
-        if (codepoint == font_glyphs[mid].codepoint) {
-            return &font_glyphs[mid];
+        if (codepoint == font->glyphs[mid].codepoint) {
+            return &font->glyphs[mid];
         }
-        if (codepoint < font_glyphs[mid].codepoint) {
+        if (codepoint < font->glyphs[mid].codepoint) {
             last = mid;
         } else {
             first = mid + 1;
         }
     }
-    return &font_glyphs[FALLBACK_GLYPH_INDEX];
+    return &font->glyphs[FALLBACK_GLYPH_INDEX];
 }
 
 static bool is_horizontal_space(char byte)
@@ -173,7 +190,7 @@ static const char *skip_horizontal_space(const char *text)
     return text;
 }
 
-static line_t measure_line(const char *text, int width)
+static line_t measure_font(const char *text, int width, const font_t *font)
 {
     const char *start = skip_horizontal_space(text);
     const char *cursor = start;
@@ -186,12 +203,12 @@ static line_t measure_line(const char *text, int width)
             cursor = skip_horizontal_space(cursor);
             wrap = visible;
             wrap.next = cursor;
-            advance += font_glyphs[0].advance;
+            advance += font->glyphs[0].advance;
             continue;
         }
 
         const char *next = cursor;
-        const glyph_t *glyph = next_glyph(&next);
+        const glyph_t *glyph = next_glyph(&next, font);
         if (glyph != NULL) {
             advance += glyph->advance;
             if (advance > width && cursor != start) {
@@ -229,9 +246,9 @@ static void set_gray(uint8_t *pixels, int x, int y, uint8_t shade)
     }
 }
 
-static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baseline, int scale)
+static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baseline, int scale, const font_t *font)
 {
-    const uint8_t *bitmap = &font_bitmap[glyph->bitmap_offset];
+    const uint8_t *bitmap = &font->bitmap[glyph->bitmap_offset];
     unsigned index = 0;
     for (int row = 0; row < glyph->height; ++row) {
         for (int column = 0; column < glyph->width; ++column, ++index) {
@@ -246,22 +263,33 @@ static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baselin
     }
 }
 
-static void draw_line(uint8_t *pixels, line_t line, int x, int baseline)
+static void draw_font(uint8_t *pixels, line_t line, int x, int baseline, const font_t *font, bool heavy)
 {
     const char *cursor = line.start;
     while (cursor < line.end) {
         if (is_horizontal_space(*cursor)) {
             cursor = skip_horizontal_space(cursor);
-            x += font_glyphs[0].advance;
+            x += font->glyphs[0].advance;
             continue;
         }
 
-        const glyph_t *glyph = next_glyph(&cursor);
+        const glyph_t *glyph = next_glyph(&cursor, font);
         if (glyph != NULL) {
-            draw_glyph(pixels, glyph, x, baseline, 1);
+            draw_glyph(pixels, glyph, x, baseline, 1, font);
+            if (heavy) draw_glyph(pixels, glyph, x + 1, baseline, 1, font);
             x += glyph->advance;
         }
     }
+}
+
+static line_t measure_line(const char *text, int width)
+{
+    return measure_font(text, width, ui_font);
+}
+
+static void draw_line(uint8_t *pixels, line_t line, int x, int baseline)
+{
+    draw_font(pixels, line, x, baseline, ui_font, false);
 }
 
 size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *footer)
@@ -350,7 +378,7 @@ static void book_name(uint8_t *p, const char *name, int baseline)
         line.width = 0;
         while (*line.end) {
             const char *next = line.end;
-            const glyph_t *glyph = next_glyph(&next);
+            const glyph_t *glyph = next_glyph(&next, ui_font);
             int advance = glyph ? glyph->advance : 0;
             if (line.width + advance + dots.width > width) break;
             line.end = next;
@@ -365,8 +393,8 @@ static void heading(uint8_t *p, const char *title)
 {
     int x = MARGIN;
     for (const char *s = title; *s; ) {
-        const glyph_t *g = next_glyph(&s);
-        draw_glyph(p, g, x, 74, 2);
+        const glyph_t *g = next_glyph(&s, ui_font);
+        draw_glyph(p, g, x, 74, 2, ui_font);
         x += 2 * g->advance;
     }
 }
@@ -446,7 +474,7 @@ static void settings_text(uint8_t *p, const char *text, int y, int bottom)
 void layout_settings(uint8_t *p, const settings_layout_t *view)
 {
     static const char *const labels[] = {
-        "Resume on boot", "Page refresh", "Full refresh after",
+        "Resume on boot", "Page refresh", "Full refresh after", "Typography",
         "Menu refresh", "Full refresh after", "Refresh now",
         "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
@@ -466,13 +494,13 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
             const char *group = i == OPT_RESUME ? "READING" : i == OPT_MODE ? "DISPLAY" :
                                 i == OPT_TIMEOUT ? "POWER" : NULL;
             if (group) {
-                draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 40);
-                y += 48;
+                draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 30);
+                y += 36;
             }
             settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
             y += 50;
         }
-        settings_text(p, view->help, 796, 878);
+        settings_text(p, view->help, 805, 878);
     }
     ink(p, MARGIN, 898, TEXT_WIDTH, 2);
     centered(p, !view->confirming && view->values[view->focus] ?
@@ -484,5 +512,61 @@ void layout_monochrome(uint8_t *pixels)
     for (size_t i = 0; i < LAYOUT_PAGE_BYTES; ++i) {
         uint8_t pair = pixels[i];
         pixels[i] = (pair & 0x08 ? 0x0f : 0) | (pair & 0x80 ? 0xf0 : 0);
+    }
+}
+
+void typography_move(typography_t *view, int direction)
+{
+    static const unsigned counts[TYPE_FIELDS] = {6, 3, 2, 3, 3, 4};
+    unsigned n = counts[view->field];
+    unsigned *choice = &view->choice[view->field];
+    *choice = (*choice + n + direction) % n;
+}
+
+void layout_typography(uint8_t *p, const typography_t *view, const char *sample)
+{
+    static const char *const names[] = {
+        "Libre Baskerville", "Literata", "Bitter", "Charis SIL", "Source Serif 4", "Atkinson Hyperlegible"
+    };
+    static const char *const labels[] = {"Font", "Size", "Weight", "Line spacing", "Margins", "Ink"};
+    static const char *const ink_names[] = {"Grayscale", "Mono 6", "Mono 8", "Mono 10"};
+    static const char fallback[] =
+        "At dawn the ferry slipped out of the harbour. From the upper deck, Nell could see "
+        "the first lights in the village and a fox picking its way across the frozen beach.\n"
+        "“Is that our island?” she asked. The captain smiled and pointed to a thin blue line "
+        "where the sea met the sky. By noon they would be there.";
+    const unsigned *c = view->choice;
+    const font_t *font = &faces[c[TYPE_FACE]][c[TYPE_SIZE]];
+    int size = 23 + 4 * c[TYPE_SIZE];
+    int step = size + 5 + 4 * c[TYPE_LEADING];
+    int margin = 18 + 16 * c[TYPE_MARGIN];
+    char size_label[16], step_label[16], margin_label[16];
+    snprintf(size_label, sizeof(size_label), "%d px", size);
+    snprintf(step_label, sizeof(step_label), "%d px", step);
+    snprintf(margin_label, sizeof(margin_label), "%d px", margin);
+    const char *values[] = {names[c[TYPE_FACE]], size_label, c[TYPE_WEIGHT] ? "Heavier" : "Regular",
+                            step_label, margin_label, ink_names[c[TYPE_INK]]};
+
+    memset(p, 0xff, LAYOUT_PAGE_BYTES);
+    heading(p, "Type lab");
+    ink(p, MARGIN, 100, TEXT_WIDTH, 4);
+    const char *cursor = sample && *sample ? sample : fallback;
+    for (int y = 149; *cursor && y <= 510; ) {
+        line_t line = measure_font(cursor, LAYOUT_NATIVE_HEIGHT - 2 * margin, font);
+        draw_font(p, line, margin, y, font, c[TYPE_WEIGHT]);
+        cursor = line.next;
+        y += step + line.paragraph_gap;
+    }
+    ink(p, MARGIN, 536, TEXT_WIDTH, 2);
+    for (unsigned i = 0; i < TYPE_FIELDS; ++i)
+        settings_row(p, 540 + i * 50, labels[i], values[i], i == view->field);
+    centered(p, "Turn to adjust    Tap for next", 270, 883);
+    centered(p, "Hold 1 sec to exit preview", 270, 933);
+    if (c[TYPE_INK]) {
+        unsigned cutoff = 4 + 2 * c[TYPE_INK];
+        for (size_t i = 0; i < LAYOUT_PAGE_BYTES; ++i) {
+            unsigned pair = p[i];
+            p[i] = ((pair & 15) >= cutoff ? 15 : 0) | ((pair >> 4) >= cutoff ? 240 : 0);
+        }
     }
 }

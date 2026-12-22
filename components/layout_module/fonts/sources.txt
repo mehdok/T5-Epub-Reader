@@ -1,0 +1,6 @@
+librebaskerville LibreBaskerville%5Bwght%5D.ttf
+literata Literata%5Bopsz,wght%5D.ttf
+bitter Bitter%5Bwght%5D.ttf
+charissil CharisSIL-Regular.ttf
+sourceserif4 SourceSerif4%5Bopsz,wght%5D.ttf
+atkinsonhyperlegible AtkinsonHyperlegible-Regular.ttf

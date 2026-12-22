@@ -1,3 +1,4 @@
+#include "typography.h"
 #include "layout_module.h"
 
 #include <assert.h>
@@ -120,10 +121,59 @@ static void test_battery(void)
     assert(guarded_page[0] == 0x31 && guarded_page[LAYOUT_PAGE_BYTES + 1] == 0x73);
 }
 
+static void test_typography(void)
+{
+    uint8_t *page = guarded_page + 1;
+    typography_t v = {0};
+    unsigned counts[] = {6, 3, 2, 3, 3, 4};
+    for (unsigned field = 0; field < TYPE_FIELDS; ++field) {
+        v.field = field;
+        typography_move(&v, -1);
+        assert(v.choice[field] == counts[field] - 1);
+        typography_move(&v, 1);
+        assert(!v.choice[field]);
+    }
+    const char *sample = "The quick brown fox. Café — “Is it 1 or I?”";
+    for (unsigned face = 0; face < 6; ++face) {
+        v.choice[TYPE_FACE] = face;
+        for (unsigned size = 0; size < 3; ++size) {
+            v.choice[TYPE_SIZE] = size;
+            v.choice[TYPE_INK] = 0;
+            layout_typography(other_page, &v, sample);
+            v.choice[TYPE_INK] = 2;
+            layout_typography(page, &v, sample);
+            layout_monochrome(other_page);
+            // Compare just the sample area, excluding the changing controls.
+            for (int x = 0; x < 540; ++x)
+                assert(!memcmp(page + x*480 + 216, other_page + x*480 + 216, 208));
+            for (unsigned i = 0; i < LAYOUT_PAGE_BYTES; ++i)
+                assert(page[i] == 0 || page[i] == 15 || page[i] == 240 || page[i] == 255);
+        }
+    }
+    unsigned previous = 0;
+    for (unsigned ink = 1; ink <= 3; ++ink) {
+        v.choice[TYPE_INK] = ink;
+        layout_typography(page, &v, NULL);
+        unsigned black = 0;
+        for (int x = 0; x < 540; ++x)
+            for (int i = 216; i < 424; ++i)
+                black += !(page[x*480+i] & 15) + !(page[x*480+i] & 240);
+        assert(black > previous);
+        previous = black;
+    }
+    v.choice[TYPE_WEIGHT] = 1;
+    v.choice[TYPE_MARGIN] = 2;
+    v.choice[TYPE_LEADING] = 2;
+    layout_typography(other_page, &v, "");
+    assert(memcmp(page, other_page, sizeof(other_page)));
+    assert(guarded_page[0] == 0x31 && guarded_page[LAYOUT_PAGE_BYTES + 1] == 0x73);
+}
+
 int main(void)
 {
     test_packed_portrait();
     test_battery();
+    test_typography();
     test_text_equivalence();
     test_page_boundaries();
     test_oversized_word();

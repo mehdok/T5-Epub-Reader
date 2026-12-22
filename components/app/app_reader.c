@@ -89,3 +89,9 @@ void app_reader_render(uint8_t *pixels, int relative)
     snprintf(footer, sizeof(footer), "Chapter %u    Page %u", chapter + 1, target + 1);
     layout_page(pixels, text, starts[target], footer);
 }
+
+// Borrow the current chapter without advancing pagination or marking progress.
+const char *app_reader_sample(void)
+{
+    return text + starts[page];
+}

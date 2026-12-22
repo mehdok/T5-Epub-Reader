@@ -1,3 +1,4 @@
+#include "typography.h"
 #include "app_reader.h"
 #include "epub_module.h"
 #include "layout_module.h"
@@ -32,9 +33,15 @@ int main(void)
     assert(memcmp(expected, actual, sizeof(actual)) == 0 && reads == 1);
     location_t bookmark = app_reader_position();
     assert(bookmark.offset > 0);
+    assert(!strncmp(app_reader_sample(), "A long walk", 11));
+    layout_typography(actual, &(typography_t){.choice = {3, 2, 1, 1, 1, 2}}, app_reader_sample());
+    assert(app_reader_position().offset == bookmark.offset && reads == 1);
+    app_reader_render(actual, 0);
+    assert(!memcmp(expected, actual, sizeof(actual)));
     while (app_reader_has_page(1)) assert(app_reader_turn(1) == ESP_OK);
     location_t last = app_reader_position();
     assert(app_reader_turn(1) == ESP_OK && app_reader_position().chapter == 2);
+    assert(!strcmp(app_reader_sample(), "Final page."));
     assert(app_reader_turn(1) == ESP_ERR_NOT_FOUND);
     assert(app_reader_turn(-1) == ESP_OK && app_reader_position().offset == last.offset);
     assert(app_reader_open("fixture", bookmark) == ESP_OK);

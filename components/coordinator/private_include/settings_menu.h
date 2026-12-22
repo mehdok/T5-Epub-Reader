@@ -4,7 +4,7 @@
 
 typedef struct {
     unsigned option;
-    bool confirming, start_selected;
+    bool confirming, start_selected, preview;
 } settings_menu_t;
 
 static inline unsigned menu_limit(const reader_session_t *s, unsigned build_limit)
