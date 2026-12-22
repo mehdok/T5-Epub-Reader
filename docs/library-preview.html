@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library · T5 reader preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e6e5df;color:#19201e;font:16px/1.5 system-ui,sans-serif}
+main{display:flex;justify-content:center;align-items:center;gap:clamp(24px,6vw,96px);min-height:100vh;padding:24px}
+#panel{width:min(540px,48vw,48vh);container-type:inline-size;box-shadow:0 12px 38px #19191624;flex:none}
+#screen{background:white;color:black;aspect-ratio:9/16;padding:6cqw;display:flex;flex-direction:column;font:5cqw/1.2 Georgia,serif}
+header,.spread,footer,.tools,.pages{display:flex;align-items:center;justify-content:space-between}
+header{border-bottom:.65cqw solid;padding-bottom:3.4cqw}
+h1{font-size:9cqw;margin:0;font-weight:normal;letter-spacing:-.3cqw}
+svg{width:5.6cqw;height:5.6cqw;stroke:currentColor;fill:none;stroke-width:1.9;flex:none}
+header svg{width:9cqw;height:5cqw}
+.spread,footer,.tools,.pages,.meta{font:4.1cqw/1.25 Arial,sans-serif}
+.spread{height:12cqw}
+button,select{cursor:pointer;color:inherit;background:transparent;font:inherit;border:0;padding:0}
+#screen button{display:flex;align-items:center;gap:2cqw;justify-content:center}
+#screen button.on{background:black;color:white}
+#screen .book{width:100%;height:20.5cqw;text-align:left;justify-content:start;padding:2.6cqw;gap:3cqw;border-bottom:.25cqw solid black}
+.book svg{height:9cqw;width:7cqw;stroke-width:1.5}
+.book span{min-width:0;flex:1}
+.book b{font-size:5.3cqw;display:block;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{display:block;margin-top:1.2cqw}
+.book i{font:7cqw Arial;width:3cqw}
+.pages{height:11cqw}
+.pages button{padding:1cqw 2cqw}
+.tools{margin-top:auto;border-block:.4cqw solid;padding:1.6cqw 0}
+.tools button{height:11cqw;flex:1}
+footer{padding-top:4cqw;justify-content:center;gap:6cqw}
+.empty{margin:auto 0;text-align:center}
+.empty p{font-size:4.7cqw}
+aside{max-width:315px}
+small{font-size:12px;letter-spacing:2px;font-weight:bold}
+h2{font:normal 37px/1.1 Georgia,serif;margin:12px 0}
+aside button,select{padding:10px 14px;border:1px solid #8a908b;border-radius:6px;background:#fff}
+select{display:block;width:100%;margin:6px 0 22px}
+nav{display:flex;gap:6px}
+nav button{flex:1}
+nav button:nth-child(2){background:#19201e;color:white}
+#note{min-height:5em;font-size:15px}
+@media(max-width:750px){main{flex-direction:column;padding:14px}#panel{width:min(94vw,42vh)}aside{width:100%}h2,small,aside>p:first-of-type{display:none}select{margin-bottom:8px}}
+</style>
+<main>
+<section id="panel" aria-label="540 by 960 e-paper preview"><div id="screen"></div></section>
+<aside>
+<small>T5  /  DESIGN PREVIEW</small>
+<h2>Library</h2>
+<p>Try the wheel with ↑ and ↓. Press Enter to select. You can also click a row to preview its action.</p>
+<label>Sample library
+<select id="sample">
+<option value="2">Two books</option><option value="12">Twelve books</option>
+<option value="0">Empty card</option><option value="-1">Missing card</option>
+</select></label>
+<nav><button id="up">↑ Up</button><button id="press">Press</button><button id="down">↓ Down</button></nav>
+<p id="note" role="status"></p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const paths={
+ book:'M4 20V5Q4 2 7 2H20V18H7Q4 18 4 20Q4 22 7 22H20 M18 18V22 M9 2V11L12 9L15 11V2',
+ wifi:'M2 8Q12 -1 22 8M5 12Q12 5 19 12M8 16Q12 12 16 16M11 20H13',
+ settings:'M2 6H5M10 6H22M2 18H14M19 18H22M5 4H10V8H5ZM14 16H19V20H14Z',
+ scan:'M21 11A9 9 0 1 0 19 18M21 3V11H13'
+};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+const books=['The Time Machine','Pride and Prejudice','The Adventures of Sherlock Holmes','Frankenstein','The Secret Garden','Little Women','Moby-Dick','Persuasion','Jane Eyre','Treasure Island','The Odyssey','Dracula'];
+let count=2,page=0,focusIndex=0,items=[];
+function render(){
+ items=[];
+ function action(label,markup,cls,info,step=0){
+  const n=items.push({label,info,step})-1;
+  return '<button data-n="'+n+'" class="'+cls+(n===focusIndex?' on':'')+'" aria-pressed="'+(n===focusIndex)+'">'+markup+'</button>';
+ }
+ const pages=Math.ceil(count/5),start=page*5;
+ let html='<header><h1>Library</h1><svg viewBox="0 0 44 24"><path d="M1 2H39V22H1ZM41 8V16" stroke-width="2"/><path d="M6 12H12M15 12H21M24 12H30" stroke-width="12"/></svg></header>';
+ html+='<div class="spread"><span>'+(count<0?'microSD unavailable':count+' books')+'</span><span>'+(pages>1?'Page '+(page+1)+' of '+pages:'')+'</span></div>';
+ if(count<=0) html+='<div class="empty">'+icon('book')+(count<0?'<p>Couldn’t read the card.</p><p>Insert a FAT32 microSD card,<br>then choose Rescan.</p>':'<p>Your library is empty.</p><p>Choose Wi-Fi to upload a book<br>or add EPUBs to /books.</p>')+'</div>';
+ books.slice(start,Math.max(0,Math.min(count,start+5))).forEach((title,i)=>{
+  const resume=start+i===0;
+  html+=action(title,icon('book')+'<span><b>'+title+'</b><span class="meta">'+(resume?'Resume · Chapter 4':'New')+'</span><i>›</i>','book',resume?'Resume '+title+' at the saved position in chapter 4.':'Open '+title+' from the beginning.');
+ });
+ if(pages>1)html+='<div class="pages">'+(page?action('Previous','‹ Previous','','',-1):'<span></span>')+(page+1<pages?action('Next','Next ›','','',1):'')+'</div>';
+ html+='<div class="tools">'+action('Wi-Fi',icon('wifi')+'Wi-Fi','','Start Wi-Fi transfer and show the network name, password and address.')+action('Settings',icon('settings')+'Settings','','Open settings for resume and sleep.')+action('Rescan',icon('scan')+'Rescan','',count<0?'Retry mounting the microSD card.':'Refresh the book list and keep the selected book if available.')+'</div><footer><span>↑ ↓ &nbsp; Move</span><span>Press to select</span></footer>';
+ $('screen').innerHTML=html;
+ $('note').textContent='Selected · '+items[focusIndex].label;
+}
+function move(delta){focusIndex=(focusIndex+delta+items.length)%items.length;render()}
+function activate(){
+ const item=items[focusIndex];
+ if(item.step){page+=item.step;focusIndex=0;render()}
+ else $('note').textContent='Preview · '+item.info;
+}
+$('screen').onclick=e=>{const b=e.target.closest('button');if(b){focusIndex=Number(b.dataset.n);render();activate()}};
+$('sample').onchange=e=>{count=Number(e.target.value);page=0;focusIndex=count<0?2:0;render();e.target.blur()};
+$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);$('press').onclick=activate;
+document.onkeydown=e=>{
+ if(e.target===$('sample')||!['ArrowUp','ArrowDown','Enter'].includes(e.key))return;
+ e.preventDefault();if(e.key==='Enter')activate();else move(e.key==='ArrowUp'?-1:1);
+};
+render();
+</script>
+</html>
