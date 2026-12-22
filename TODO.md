@@ -30,6 +30,8 @@
 
 ## 5. Library, reading and future experiments
 
+- [x] Document the [microSD layout, library capacity and proposed cache](docs/storage.md).
+- [ ] Replace the fixed 64-book index and matching progress arrays. Share capacity with the web UI and test direct card copies, uploads and resume with more than 64 books.
 - [ ] Review storage needs before adding a database. The reader currently uses FAT32 microSD for EPUBs, session settings and per-book checkpoints. Decide whether title and chapter lookup need a metadata cache.
 - [ ] Show EPUB metadata titles in the library. Fall back to cleaned filenames when titles are missing or invalid.
 - [x] Draft the [reading menu and contents design](docs/reading-ux.md) and [interactive preview](docs/reading-preview.html).

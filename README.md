@@ -27,6 +27,8 @@ Replace PORT with the connected serial device. If the component manager cannot q
 
 ### Library
 
+The device takes the first 64 eligible files in directory order and sorts that subset. If you copy more books directly to the card, the web manager may show files missing from the device library. See [microSD storage and library capacity](docs/storage.md) for backup instructions, current limits and the proposed cache.
+
 The [library screen](docs/library-screen.png) lists up to five books per page. It hides the filename extension, replaces underscores with spaces and shows **New** or the saved chapter. Opening a book resumes at its saved position.
 
 Move the wheel up or down and tap the centre to select a book, **Previous**, **Next**, **Wi-Fi**, **Settings** or **Rescan**. Moving up from the first row jumps to Rescan. The last selected book stays selected when you return from reading. On an empty card the initial action is Wi-Fi. On a missing card it is Rescan.
