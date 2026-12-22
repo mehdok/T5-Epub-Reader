@@ -1,0 +1,60 @@
+# Development and testing
+
+Start with the [board and build instructions](../README.md#get-started). The application and panel driver use C. The [web manager](user-guide.md#transfer-books-over-wi-fi) runs HTML, CSS and JavaScript in the browser.
+
+## Host tests
+
+From the repository root, with a C17 compiler, AddressSanitizer, UndefinedBehaviorSanitizer, zlib, Python 3 and Node.js installed, run both suites.
+
+```sh
+sh tests/run_host.sh
+node tests/web_ui_test.js
+```
+
+Tests cover packed rendering, pagination, navigation, checkpoint recovery and [EPUB fixtures](../components/epub_module/tests/README.md). Host zlib stands in for the ESP32-S3 ROM inflater. The Node.js suite exercises the web manager with simulated requests. Use synthetic EPUBs for regression tests. Keep personal books, covers and generated pages out of Git.
+
+To try the [library grid](grid/README.md) with generated covers, run `sh docs/grid/render.sh` and open `build/grid/library-grid.html` in a browser. The [library](library-preview.html), [settings](settings-preview.html) and [reading](reading-preview.html) HTML files are earlier design studies. Open them locally to explore the interactions.
+
+## Page rendering
+
+The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. In Fast page mode, the reader converts each cached page to monochrome during rendering.
+
+The coordinator checks for queued input before preparing each adjacent page. Background page counting uses a lower-priority, unpinned task to read and parse a chapter. FreeRTOS can schedule it on either core while the coordinator handles input. The reader shares the staging buffer, so a foreground chapter change may need to wait for an in-flight read. The display task alone drives panel updates. The low-level driver retains its separate producer and consumer on the two cores.
+
+### Reading the timing log
+
+- `perf` reports `queue_ms` from input acceptance to handler start, `handler_ms` through handler return and `total_ms` for both. The handler may still be preparing adjacent pages or saving progress after the screen changes.
+- Stages taking at least 30 ms log separately. Look for `chapter_ms`, `image_ms`, `render_ms`, `paginate_ms`, `prefetch_ms`, `idle_chapter_ms` and storage timings. Some stages overlap or include others.
+- `display` reports `dispatch_us` from input acceptance to the start of final presentation and `panel_us` for presentation. `activity` reports when feedback started. Compare the same action with the indicator set to Auto and Off.
+
+## Checking partial refresh
+
+Start with the [page refresh controls](user-guide.md#regional-refresh). Menu highlights and book pages have separate settings.
+
+Page and menu modes are independent. Both partial page modes allow dense changes because ordinary text can affect most scan lines.
+
+In Standard and Reduced flash modes the library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
+
+**Fast** uses black and white for moving highlights. The library preserves grayscale covers. Grid moves a border around the artwork and changing library pages triggers a full redraw. Each changed pixel gets a dark or light drive command in four scans without an intervening clear. Unchanged pixels receive no drive. A transition from a grayscale menu or a failed allocation of the 129,600-byte temporary PSRAM buffer can trigger a Reduced flash update. Screen changes, periodic cleanup and recovery still use full refreshes.
+
+To compare modes, set **Settings → Menu refresh** to Fast, return to the library and alternate between two books. Look for `mode=fast` and compare `panel_us` with `mode=reduced` for the same moves. Check white text on the black highlight and the unselected row for shadows. If needed, use **Refresh now**, lower the cleanup interval or return to Reduced flash.
+
+In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default is 10. The saved interval overrides a nonzero build default. Set it to 0 to enforce full refreshes and skip the mode and interval controls for both menus and pages. The build default applies to menus. Pages start at 10 partial turns when enabled. Separate counters survive deep sleep when the retained screen matches. A full refresh resets the active counter.
+
+To check the panel in Standard mode with two books, alternate between their titles eleven times. Watch the two highlighted rows for remnants and the unchanged header and toolbar for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
+
+## Hardware checks
+
+Host tests cannot measure ghosting, battery drain or panel latency. On the board, check one upload and download byte-for-byte, try a duplicate and an interrupted upload, confirm rename and deletion on a test copy, then exit and reopen transfer mode.
+
+For a hardware baseline, enable **Reader display benchmark** in menuconfig and set the turn count to 2 for a smoke test or 100 for timing. Rebuild and flash. The boot test alternates two pre-rendered pages, then starts the library. Set the count back to zero for normal use.
+
+Check orientation and residual text. Inspect serial logs for PSRAM size, input pins, dispatch, clear, draw, transfer and power timing in microseconds. Check next/back across chapter boundaries, fast taps, missing media, rescan, and resume after reboot. Software completion cannot establish optical settling time.
+
+### On-device resume checks
+
+1. Read several pages in book A, switch to B, then reopen A. Check both page headers.
+2. Restart from a reading page. Verify the library does not flash first. Restart from the library and check the highlighted book.
+3. Set Idle sleep to 10 seconds. Check that the port stays visible for 20 seconds on USB. Unplug USB with a battery attached and wait 12 seconds. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
+4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.
+5. Keep Wi-Fi mode open beyond the timeout and verify the upload page still works. Measure battery current in sleep on the physical board.

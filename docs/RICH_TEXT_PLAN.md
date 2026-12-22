@@ -2,7 +2,7 @@
 
 ## Goal and acceptance criteria
 
-A technical EPUB should preserve headings, emphasis, list structure, code indentation and diagrams at 540 × 960. The test book is the user's second edition of *Developing IoT Projects with ESP32*. Keep personal EPUBs, artwork and rendered test pages outside Git. Use deterministic synthetic books for regression tests.
+A technical EPUB should preserve headings, emphasis, list structure, code indentation and diagrams at 540 × 960. Keep personal EPUBs, artwork and rendered test pages outside Git. Use deterministic synthetic books for regression tests.
 
 Keep ESP-IDF, C, the existing panel driver, typography controls and three page slots. Use the same layout decisions for measuring and drawing. Reopening, changing fonts and jumping through Contents must retain the passage. Missing media or a failed cache write must leave a readable book.
 
@@ -27,7 +27,7 @@ Run the sanitizer-backed host suite, web tests and ESP32-S3 build. Add fixtures 
 
 ## Implementation and verification
 
-All six phases are integrated in the firmware. [Reader controls](../README.md#formatted-chapters-diagrams-and-links) and [cache records](storage.md#chapter-figures) describe device use and storage.
+All six phases are integrated in the firmware. [Reader controls](user-guide.md#formatted-chapters-diagrams-and-links) and [cache records](storage.md#chapter-figures) describe device use and storage.
 
 - [Extraction](../components/epub_module/epub_rich.c) attaches at most 16,384 style runs and 1,024 local resources to a chapter. The XML parser bounds depth at 64. Plain extraction remains available when the rich chapter exceeds text or run capacity. Sessions and chapter checkpoints stay on the same card.
 - CSS is additive. The reader accepts element, class and element-class selectors, inline declarations and up to eight style sources of 64 KiB each with 96 rules total. It recognizes bold weight, italic or oblique style, underline, monospace and preformatted whitespace. It does not implement specificity, inherited style resets, complex selectors or publisher geometry.

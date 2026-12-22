@@ -40,9 +40,9 @@ Use the SPI clock at pin 23 beside CS. The I²C SCL at pin 5 is GPIO17. Avoid co
 | Centre hold 3 to under 5 s | Wi-Fi transfer | Redraw current page | Return |
 | Centre hold at least 5 s | Settings | Settings | Return |
 
-In the [reading menu](../README.md#reading-menu-and-contents), tap to resume or move down once and press for Contents. In both screens, Up and Down move the highlight, a tap selects and a centre hold goes back one screen. Browsing preserves your place.
+In the [reading menu](user-guide.md#reading-menu-and-contents), tap to resume or move down once and press for Contents. In both screens, Up and Down move the highlight, a tap selects and a centre hold goes back one screen. Browsing preserves your place.
 
-Release the centre to act. A direction fires once on stable contact. Return to idle before moving again. The [IO21 fallback](../README.md#buttons) stays active. Any navigation gesture exits Wi-Fi mode.
+Release the centre to act. A direction fires once on stable contact. Return to idle before moving again. The [IO21 fallback](user-guide.md#buttons) stays active. Any navigation gesture exits Wi-Fi mode.
 
 ## Hardware checks
 

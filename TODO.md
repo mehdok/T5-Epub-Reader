@@ -64,8 +64,4 @@
 ## 7. Low-priority investigations
 
 - [ ] Investigate uploading custom fonts through the web interface and storing them on microSD. Compare browser-generated glyphs with on-device font loading. Check format support, memory use, validation and fallback when a font is unavailable.
-
-
-
-
--[ ] book cover and title
+- [ ] Review how the book cover and title appear when opening a book.

@@ -1,16 +1,18 @@
 # A fast EPUB reader for the LilyGO T5 4.7-inch S3
 
-Planning document for the non-touch board. The first demonstration should turn between two pre-rendered pages on the actual device. That gives us the best achievable baseline with the existing driver before we spend time on book parsing.
+> This document records the original design and alternatives. For current hardware and controls, see the [reader guide](user-guide.md#buttons). The [roadmap](../TODO.md) tracks remaining work.
+
+The first demonstration should turn between two pre-rendered pages on the actual device. That gives us the best achievable baseline with the existing driver before we spend time on book parsing.
 
 ### Confirmed requirements
 
 - Native ESP-IDF on ESP32-S3. Pure C for application code, drivers, selected libraries and tests. No Arduino, C++ or C wrappers around C++ libraries.
-- Start with the three physical onboard buttons. Verify their electrical roles before assigning GPIOs. External buttons are a later option.
+- Use IO21 for navigation. Reserve IO00 for the panel latch and boot mode, and RST for reset. The external wheel is optional.
 - Read English EPUBs from microSD in v1. Keep text and font interfaces extensible for additional languages.
 
 ## 1. Display decision
 
-Keep the LilyGO-specific, EPDiy-derived C driver from `../e_paper_clock/project-name/components/epd_driver`. Build a small `ui_module` that draws text, selection markers, rules and simple icons directly into packed 4-bit grayscale pages. Use it for the library and settings too. Leave LVGL out of the initial build.
+Keep the LilyGO-specific, EPDiy-derived C driver in [components/epd_driver](../components/epd_driver/). Build a small `ui_module` that draws text, selection markers, rules and simple icons directly into packed 4-bit grayscale pages. Use it for the library and settings too. Leave LVGL out of the initial build.
 
 | Option | Value | Cost or risk | Decision |
 |---|---|---|---|
@@ -35,7 +37,7 @@ If panel time dominates, profile the driver first. Trial persistent workers in i
 
 ## 3. Project conventions
 
-Follow [VFD_Display architecture](../../VFD_Display/docs/ARCHITECTURE.md) and its actual component layout. Use a minimal ESP-IDF root CMake project, sdkconfig.defaults, dependency lock, partition table sized after the flash check, main/CMakeLists.txt, main/idf_component.yml and a short main/main.c. Initialize the UI and display manager before the coordinator mounts storage and reads settings. Start event producers only after the queue is ready.
+Use a minimal ESP-IDF root CMake project, sdkconfig.defaults, dependency lock, partition table sized after the flash check, main/CMakeLists.txt, main/idf_component.yml and a short main/main.c. Initialize the UI and display manager before the coordinator mounts storage and reads settings. Start event producers only after the queue is ready.
 
 Each component has explicit source lists in CMakeLists.txt, public C headers in include/, internal headers in private_include/ when needed and Kconfig for build choices. Prefer PRIV_REQUIRES for implementation dependencies. Keep third-party sources isolated with licenses and pinned versions. List only C implementation files for reader components. Exclude touch.cpp from the clock driver import and audit selected dependencies for C-only implementations. Avoid circular includes and a second message bus.
 
@@ -80,7 +82,7 @@ Target DRM-free, reflowable EPUB 2 and 3 prose. No desktop conversion required. 
 
 ### Controls
 
-See the [thumbwheel guide](THUMBWHEEL.md) for the three independent active-low contacts on IO48, IO39 and IO10. GPIO 21 retains the [single-button controls](../README.md#buttons). The local driver drives GPIO 0 as CFG_STR. Leave BOOT and reset dedicated.
+See the [thumbwheel guide](THUMBWHEEL.md) for the three independent active-low contacts on IO48, IO39 and IO10. GPIO 21 retains the [single-button controls](user-guide.md#buttons). The local driver drives GPIO 0 as CFG_STR. Leave BOOT and reset dedicated.
 
 Trigger page turns on a debounced direction change. Resolve centre actions on release so a long press cannot also select. Keep logical key events independent of the physical input. Verify wheel Up (GPIO 10) and GPIO 21 both wake the reader without emitting the wake press.
 
@@ -90,7 +92,7 @@ Trigger page turns on a debounced direction change. Resolve centre actions on re
 - Boot into the last readable book or a paged title and author list. Show cached entries immediately and scan changes in the background. Provide Open, Resume, Chapters, Font size, Margins, Refresh, Library and Sleep. Give missing media, empty library and failed opens actionable recovery screens with Retry and Back. No animations or ticking status bar.
 - Ship English first. Test UTF-8 prose with curly quotes, em dashes, ellipses and accented names. Keep UI strings in a separate catalog. Preserve language tags and logical UTF-8 offsets. Separate text decoding, line breaking, shaping and font lookup from page drawing. Start with left-to-right runs and allow future language-specific breaks, fallback fonts, bidirectional ordering and shaping without changing saved locations. Include language and shaping configuration in the layout cache key.
 - Use the microSD reader directory for progress, the active view and preferences. Store per-book progress separately from disposable indexes. Save each changed position after successful presentation, retry pending writes before sleep and use versioned records with checksums and two recoverable slots. A sudden reset may lose the latest unsaved turns. Test interrupted writes, removed cards and replaced books.
-- Power the panel down after a completed update. Block tasks while idle. Use the configurable idle timeout and IO21 EXT1 wake described in the [README](../README.md#resume-and-sleep-settings). Verify the wake source and board power rails on the device. Finish pending writes, quiesce storage and suppress the wake press as a navigation event. Measure idle current, turn energy and wake-to-readable latency on hardware.
+- Power the panel down after a completed update. Block tasks while idle. Use the configurable idle timeout and IO21 EXT1 wake described in the [README](user-guide.md#sleep-and-wake). Verify the wake source and board power rails on the device. Finish pending writes, quiesce storage and suppress the wake press as a navigation event. Measure idle current, turn energy and wake-to-readable latency on hardware.
 
 ## 7. Milestones and acceptance
 
