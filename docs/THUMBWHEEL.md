@@ -33,9 +33,9 @@ Use the SPI clock at pin 23 beside CS. The I²C SCL at pin 5 is GPIO17. Avoid co
 
 | Gesture | Library | Reading | Settings |
 |---|---|---|---|
-| Up | Previous book | Previous page | Previous option |
-| Down | Next book | Next page | Next option |
-| Centre tap under 0.7 s | Open | Library | Select |
+| Up | Previous item | Previous page | Previous option |
+| Down | Next item | Next page | Next option |
+| Centre tap under 0.7 s | Open book or activate action | Library | Select |
 | Centre hold 0.7 to under 3 s | Rescan | Library | Return |
 | Centre hold 3 to under 5 s | Wi-Fi transfer | Library | Return |
 | Centre hold at least 5 s | Settings | Settings | Return |

@@ -6,7 +6,7 @@ All project firmware sources are C. The web page uses HTML, CSS and JavaScript r
 
 ## Battery indicator
 
-The footer shows a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
+The library header and reading footer show a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
 
 Bars appear at 3.55, 3.70, 3.82 and 4.15 V. Four bars indicate near-full voltage. Charging may still be in progress. An empty outline means low voltage. The icon is hidden if the reading fails or is outside 2.00–4.35 V. USB power can inflate the estimate or give a reading with no battery attached. Use the board LEDs for charging status.
 
@@ -23,7 +23,13 @@ Replace PORT with the connected serial device. If the component manager cannot q
 
 1. Use a FAT32 microSD card with a Master Boot Record (MBR) partition map. Put DRM-free English EPUBs directly in the `books` directory at the root. The firmware never formats the card.
 2. Insert the card and boot. The reader restores the last open book or the selected entry in a library of up to 64 filenames. Each book has its own saved position.
-3. Use the controls below. If the library is empty, press any key to retry. Return to the library before removing the card. Use Back to rescan after swapping cards.
+3. Use the controls below. Return to the library before removing the card. Select **Rescan** after swapping cards.
+
+### Library
+
+The [library screen](docs/library-screen.png) lists up to five books per page. It hides the filename extension, replaces underscores with spaces and shows **New** or the saved chapter. Opening a book resumes at its saved position.
+
+Move the wheel up or down and tap the centre to select a book, **Previous**, **Next**, **Wi-Fi**, **Settings** or **Rescan**. Moving up from the first row jumps to Rescan. The last selected book stays selected when you return from reading. On an empty card the initial action is Wi-Fi. On a missing card it is Rescan.
 
 ### Mount error 13 on macOS
 
@@ -32,7 +38,7 @@ The ESP-IDF 5.5.1 FatFs configuration has GPT partition discovery disabled (`FF_
 ## Transfer books over Wi-Fi
 
 1. Open the library. The web page can start without a mounted card and will show a storage warning. File operations require a writable FAT microSD card. A blank formatted card works. Transfer mode creates the books folder if needed.
-2. Hold the user button (GPIO 21) for 4 seconds and release. Leave BOOT and RST alone. You can also hold the centre of the wheel for 4 seconds. If reading, return to the library first.
+2. Select **Wi-Fi** in the library. You can also hold GPIO21 or the wheel centre for 4 seconds and release.
 3. Join the **Reader-XXXX** Wi-Fi network using the fresh password on the e-paper display. Stay connected if the phone reports no internet. Only one device can join at a time.
 4. Type the displayed HTTP address into a browser, normally **http://192.168.4.1**. The reader serves the entire page locally. No router, app or cloud service is needed.
 5. Drop files or choose multiple EPUBs. The page shows progress, filenames and sizes. Search, download, rename or delete books. Renaming changes the progress key. A confirmed deletion permanently removes the EPUB.
@@ -50,9 +56,9 @@ The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the p
 
 | Duration | Library | Reading |
 |---|---|---|
-| Under 0.5 s | Next book | Next page |
-| 0.5 to under 1.2 s | Previous book | Previous page |
-| 1.2 to under 2 s | Open | Library |
+| Under 0.5 s | Next item | Next page |
+| 0.5 to under 1.2 s | Previous item | Previous page |
+| 1.2 to under 2 s | Select | Library |
 | 2 to under 3 s | Rescan | Library |
 | 3 to under 5 s | Wi-Fi transfer | Library |
 | 5 s or more | Settings | Settings |
@@ -61,7 +67,7 @@ Optional separate buttons in **Reader buttons** must use different pins from the
 
 ## Resume and sleep settings
 
-Hold **IO21 or the wheel centre for 6 seconds** in a book or the library and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Changes save immediately to the inserted card.
+Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Changes save immediately to the inserted card.
 
 | Setting | Default | Behaviour |
 |---|---|---|
@@ -88,7 +94,7 @@ The library and settings use partial updates within the same view. The display t
 
 In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default of 10 is a starting point for testing. Set it to 0 for full refreshes only. The counter survives deep sleep when the retained screen matches. A full refresh resets it.
 
-To check the panel with two books, alternate between their titles eleven times. Watch the title and footer for remnants and the unchanged instructions for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
+To check the panel with two books, alternate between their titles eleven times. Watch the two highlighted rows for remnants and the unchanged header and toolbar for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
 
 ## Verification
 

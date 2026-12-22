@@ -8,6 +8,8 @@
 #include "wifi_module.h"
 #include "web_ui.h"
 #include "layout_module.h"
+#include "library_nav.h"
+#include "esp_attr.h"
 #include "settings.h"
 #include "storage_module.h"
 #include "esp_heap_caps.h"
@@ -24,6 +26,10 @@
 static QueueHandle_t events;
 static library_t *library;
 static unsigned selected, current;
+static RTC_DATA_ATTR unsigned focus;
+static bool missing_card;
+static unsigned chapters[BOOK_LIMIT];
+static bool loaded[BOOK_LIMIT];
 static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
@@ -98,16 +104,25 @@ static bool message(const char *text, const char *footer, int64_t start)
 static void show_library(int64_t start)
 {
     reading = false;
-    if (!library->count) {
-        message("Library\n\nNo books available.\n\nInsert a FAT microSD card with EPUB files in the books folder.\n\nTap to retry. Hold 4s for Wi-Fi, 6s for settings.",
-                "Waiting for microSD", start);
-        return;
+    memset(cached, 0, sizeof(cached));
+    unsigned first = selected - selected % LIBRARY_ROWS;
+    library_layout_t view = {
+        .first = first, .total = library->count, .focus = focus, .missing = missing_card,
+    };
+    for (unsigned row = 0; row < LIBRARY_ROWS && first + row < library->count; ++row) {
+        unsigned i = first + row;
+        if (!loaded[i]) {
+            chapters[i] = settings_saved_chapter(library->path[i]);
+            loaded[i] = true;
+        }
+        view.names[row] = library->path[i] + strlen(BOOK_DIR);
+        view.chapters[row] = chapters[i];
     }
-    char text[512], footer[48];
-    snprintf(text, sizeof(text), "Library\n\n%s\n\nUp / Down to browse.\nPress to open. Back to rescan.\nHold 4s for Wi-Fi, 6s for settings.",
-             library->path[selected] + strlen(BOOK_DIR));
-    snprintf(footer, sizeof(footer), "Book %u of %u", selected + 1, library->count);
-    if (show_message(text, footer, start, DISPLAY_LIBRARY)) remember_view();
+    layout_library(display_manager_slot(0), &view);
+    display_manager_submit_view(0, start, DISPLAY_LIBRARY);
+    esp_err_t result = display_manager_wait();
+    ESP_ERROR_CHECK_WITHOUT_ABORT(result);
+    if (result == ESP_OK) remember_view();
 }
 
 static unsigned neighbor(int delta)
@@ -137,6 +152,7 @@ static void present_page(int direction, int64_t start)
     esp_err_t err = display_manager_wait();
     if (err == ESP_OK) {
         shown = app_reader_position();
+        loaded[selected] = false;
         reading = true;
         remember_view();
     } else {
@@ -147,6 +163,7 @@ static void present_page(int direction, int64_t start)
 
 static bool open_selected(int64_t start)
 {
+    focus = selected % LIBRARY_ROWS;
     const char *path = library->path[selected];
     esp_err_t err = app_reader_open(path, settings_load(path));
     if (err != ESP_OK) {
@@ -161,6 +178,8 @@ static void scan(int64_t start, bool boot)
 {
     selected = 0;
     esp_err_t err = storage_scan(library);
+    missing_card = err != ESP_OK;
+    memset(loaded, 0, sizeof(loaded));
     if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
     session = settings_load_session();
     pending_session = pending_progress = false;
@@ -171,6 +190,9 @@ static void scan(int64_t start, bool boot)
         if (boot && session.reading && (wake || session.resume_on_boot) && open_selected(start)) return;
         break;
     }
+    unsigned first = selected - selected % LIBRARY_ROWS;
+    if (!boot || !wake || focus < LIBRARY_ROWS || !library_available(focus, first, library->count))
+        focus = library->count ? selected % LIBRARY_ROWS : (missing_card ? LIB_RESCAN : LIB_WIFI);
     show_library(start);
 }
 
@@ -311,14 +333,24 @@ static void handle(app_event_t e)
         }
         return;
     }
-    if (!library->count || e.key == KEY_BACK) {
+    unsigned first = selected - selected % LIBRARY_ROWS;
+    if (e.key == KEY_BACK || (e.key == KEY_SELECT && focus == LIB_RESCAN)) {
         scan(e.accepted_us, false);
-    } else if (e.key == KEY_SELECT) {
-        if (!open_selected(e.accepted_us))
-            message("Cannot open this EPUB.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
-    } else {
-        selected = (selected + library->count + delta) % library->count;
+    } else if (e.key != KEY_SELECT) {
+        focus = library_move(focus, first, library->count, delta);
+        if (focus < LIBRARY_ROWS) selected = first + focus;
         show_library(e.accepted_us);
+    } else if (focus == LIB_WIFI) {
+        start_sharing(e.accepted_us);
+    } else if (focus == LIB_SETTINGS) {
+        option = OPT_RESUME;
+        show_settings(e.accepted_us);
+    } else if (focus == LIB_NEXT || focus == LIB_PREVIOUS) {
+        selected = focus == LIB_NEXT ? first + LIBRARY_ROWS : first - LIBRARY_ROWS;
+        focus = 0;
+        show_library(e.accepted_us);
+    } else if (selected < library->count && !open_selected(e.accepted_us)) {
+        message("Cannot open this EPUB.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
     }
 }
 

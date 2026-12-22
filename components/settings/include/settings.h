@@ -1,6 +1,8 @@
 #pragma once
 #include "app_types.h"
 #include "esp_err.h"
+// One-based chapter for the library. Zero means no checkpoint.
+unsigned settings_saved_chapter(const char *path);
 location_t settings_load(const char *path);
 esp_err_t settings_save(const char *path, location_t location);
 

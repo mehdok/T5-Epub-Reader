@@ -56,6 +56,12 @@ static record_t latest(uint32_t key)
     return best;
 }
 
+unsigned settings_saved_chapter(const char *path)
+{
+    record_t r = latest(book_key(path));
+    return r.sequence ? r.location.chapter + 1 : 0;
+}
+
 location_t settings_load(const char *path)
 {
     return latest(book_key(path)).location;

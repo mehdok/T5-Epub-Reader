@@ -29,6 +29,10 @@ int main(void)
     closedir(dir);
     assert(settings_load(path).offset == 23);
     assert(settings_load("other.epub").offset == 0);
+    assert(settings_saved_chapter(path) == 2);
+    assert(settings_saved_chapter("first.epub") == 0);
+    assert(settings_save("first.epub", (location_t){0, 0}) == ESP_OK);
+    assert(settings_saved_chapter("first.epub") == 1);
     puts("Checkpoint recovery passed");
 
     reader_session_t state = settings_load_session();

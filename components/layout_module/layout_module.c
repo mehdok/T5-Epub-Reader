@@ -1,4 +1,7 @@
 #include "layout_module.h"
+#include "library_layout.h"
+#include <stdio.h>
+#include <strings.h>
 
 #include <stdbool.h>
 #include <string.h>
@@ -225,7 +228,7 @@ static void set_gray(uint8_t *pixels, int x, int y, uint8_t shade)
     }
 }
 
-static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baseline)
+static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baseline, int scale)
 {
     const uint8_t *bitmap = &font_bitmap[glyph->bitmap_offset];
     unsigned index = 0;
@@ -233,8 +236,10 @@ static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baselin
         for (int column = 0; column < glyph->width; ++column, ++index) {
             uint8_t coverage = bitmap[index / 2] >> ((index & 1) ? 0 : 4) & 0x0f;
             if (coverage != 0) {
-                set_gray(pixels, x + glyph->left + column, baseline + glyph->top + row,
-                         15 - coverage);
+                for (int dx = 0; dx < scale; ++dx)
+                    for (int dy = 0; dy < scale; ++dy)
+                        set_gray(pixels, x + scale * (glyph->left + column) + dx,
+                                 baseline + scale * (glyph->top + row) + dy, 15 - coverage);
             }
         }
     }
@@ -252,7 +257,7 @@ static void draw_line(uint8_t *pixels, line_t line, int x, int baseline)
 
         const glyph_t *glyph = next_glyph(&cursor);
         if (glyph != NULL) {
-            draw_glyph(pixels, glyph, x, baseline);
+            draw_glyph(pixels, glyph, x, baseline, 1);
             x += glyph->advance;
         }
     }
@@ -287,19 +292,133 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
     return (size_t)(skip_horizontal_space(cursor) - text);
 }
 
-void layout_battery(uint8_t *pixels, int mv)
+static void battery_at(uint8_t *pixels, int mv, int top)
 {
     // Approximate bands for a single 4.2 V LiPo under light load.
     int bars = (mv >= 3550) + (mv >= 3700) + (mv >= 3820) + (mv >= 4150);
     for (int x = 0; x < 44; ++x) {
-        // Portrait y=920..941 maps to native x=18..39, exactly 11 bytes.
-        memset(pixels + (BATTERY_X + x) * (LAYOUT_NATIVE_WIDTH / 2) + 9, 0xff, 11);
+        // Both reserved positions start on an even portrait row.
+        memset(pixels + (BATTERY_X + x) * (LAYOUT_NATIVE_WIDTH / 2) + (LAYOUT_NATIVE_WIDTH - top - 22) / 2, 0xff, 11);
         if (mv < 2000 || mv > 4350) continue;
         for (int y = 0; y < 22; ++y) {
             bool outline = x < 40 && (x < 2 || x >= 38 || y < 2 || y >= 20);
             bool terminal = x >= 40 && y >= 6 && y < 16;
             bool fill = y >= 5 && y < 17 && x >= 5 && x < 5 + bars * 8 && (x - 5) % 8 < 6;
-            if (outline || terminal || fill) set_gray(pixels, BATTERY_X + x, 920 + y, 0);
+            if (outline || terminal || fill) set_gray(pixels, BATTERY_X + x, top + y, 0);
         }
     }
+}
+
+void layout_battery(uint8_t *pixels, int mv) { battery_at(pixels, mv, 920); }
+void layout_library_battery(uint8_t *pixels, int mv) { battery_at(pixels, mv, 48); }
+
+static void ink(uint8_t *p, int x, int y, int w, int h)
+{
+    for (int i = x; i < x + w; ++i)
+        for (int j = y; j < y + h; ++j) set_gray(p, i, j, 0);
+}
+
+// Invert both nibbles together to preserve the glyphs' antialiasing.
+static void highlight(uint8_t *p, int x, int y, int w, int h)
+{
+    for (int i = x; i < x + w; ++i) {
+        uint8_t *col = p + (i * LAYOUT_NATIVE_WIDTH + LAYOUT_NATIVE_WIDTH - y - h) / 2;
+        for (int j = 0; j < h / 2; ++j) col[j] ^= 0xff;
+    }
+}
+
+static void centered(uint8_t *p, const char *s, int center, int baseline)
+{
+    line_t line = measure_line(s, TEXT_WIDTH);
+    draw_line(p, line, center - line.width / 2, baseline);
+}
+
+static void book_name(uint8_t *p, const char *name, int baseline)
+{
+    char title[280];
+    snprintf(title, sizeof(title), "%s", name);
+    char *ext = strrchr(title, '.');
+    if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
+    for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
+    const int width = 356;
+    line_t line = measure_line(title, width);
+    if (*line.next) {
+        line_t dots = measure_line("...", width);
+        // Keep as much of a long filename as possible, including single words.
+        line.end = line.start;
+        line.width = 0;
+        while (*line.end) {
+            const char *next = line.end;
+            const glyph_t *glyph = next_glyph(&next);
+            int advance = glyph ? glyph->advance : 0;
+            if (line.width + advance + dots.width > width) break;
+            line.end = next;
+            line.width += advance;
+        }
+        draw_line(p, dots, 102 + line.width, baseline);
+    }
+    draw_line(p, line, 102, baseline);
+}
+
+static void library_heading(uint8_t *p)
+{
+    int x = MARGIN;
+    for (const char *s = "Library"; *s; ) {
+        const glyph_t *g = next_glyph(&s);
+        draw_glyph(p, g, x, 74, 2);
+        x += 2 * g->advance;
+    }
+}
+
+void layout_library(uint8_t *p, const library_layout_t *v)
+{
+    memset(p, 0xff, LAYOUT_PAGE_BYTES);
+    library_heading(p);
+    ink(p, MARGIN, 100, TEXT_WIDTH, 4);
+    char label[48];
+    if (v->missing) strcpy(label, "microSD unavailable");
+    else snprintf(label, sizeof(label), "%u book%s", v->total, v->total == 1 ? "" : "s");
+    draw_line(p, measure_line(label, TEXT_WIDTH), MARGIN, 145);
+    if (v->total > LIBRARY_ROWS) {
+        snprintf(label, sizeof(label), "Page %u of %u", 1 + v->first / LIBRARY_ROWS,
+                 (v->total + LIBRARY_ROWS - 1) / LIBRARY_ROWS);
+        line_t page = measure_line(label, TEXT_WIDTH);
+        draw_line(p, page, MARGIN + TEXT_WIDTH - page.width, 145);
+    }
+    if (!v->total) {
+        centered(p, v->missing ? "Cannot read the card." : "Your library is empty.", 270, 406);
+        centered(p, v->missing ? "Insert a FAT32 microSD card," : "Choose Wi-Fi to upload a book", 270, 472);
+        centered(p, v->missing ? "then choose Rescan." : "or add EPUBs to /books.", 270, 514);
+    }
+    for (unsigned i = 0; i < LIBRARY_ROWS && v->first + i < v->total; ++i) {
+        int y = 166 + 112 * i;
+        // Book spine, cover and lower page edge.
+        ink(p, 51, y + 31, 33, 3);
+        ink(p, 51, y + 31, 3, 48);
+        ink(p, 58, y + 31, 2, 40);
+        ink(p, 81, y + 31, 3, 48);
+        ink(p, 51, y + 70, 33, 3);
+        ink(p, 51, y + 77, 33, 3);
+        book_name(p, v->names[i], y + 45);
+        if (v->chapters[i]) snprintf(label, sizeof(label), "Resume · Chapter %u", v->chapters[i]);
+        else strcpy(label, "New");
+        draw_line(p, measure_line(label, 356), 102, y + 85);
+        for (int j = -10; j <= 10; ++j)
+            ink(p, 484 - (j < 0 ? -j : j), y + 55 + j, 4, 1);
+        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 110);
+        ink(p, MARGIN, y + 110, TEXT_WIDTH, 1);
+    }
+    if (v->first) centered(p, "< Previous", 142, 775);
+    if (v->first + LIBRARY_ROWS < v->total) centered(p, "Next >", 398, 775);
+    if (v->focus == LIB_PREVIOUS || v->focus == LIB_NEXT)
+        highlight(p, v->focus == LIB_PREVIOUS ? MARGIN : 290, 738, 216, 56);
+    ink(p, MARGIN, 812, TEXT_WIDTH, 2);
+    const char *tools[] = {"Wi-Fi", "Settings", "Rescan"};
+    for (unsigned i = 0; i < 3; ++i) {
+        int x = MARGIN + i * 158;
+        centered(p, tools[i], x + 78, 862);
+        if (v->focus == LIB_WIFI + i) highlight(p, x, 820, 156, 66);
+    }
+    ink(p, MARGIN, 892, TEXT_WIDTH, 2);
+    centered(p, "Up / Down     Press to select", 270, 940);
 }

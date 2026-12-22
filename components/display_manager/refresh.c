@@ -2,6 +2,7 @@
 #include "esp_rom_crc.h"
 #include "battery_module.h"
 #include "layout_module.h"
+#include "library_layout.h"
 #include <string.h>
 
 enum { WORDS_PER_ROW = UI_NATIVE_WIDTH / 16, BYTES_PER_WORD = 8 };
@@ -45,7 +46,8 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     bool reuse = state->waking && record->valid && crc == record->crc && view == record->view;
     state->waking = false;
     int mv = reuse ? record->mv : battery_module_read_mv();
-    layout_battery(page, mv);
+    void (*battery)(uint8_t *, int) = view == DISPLAY_LIBRARY ? layout_library_battery : layout_battery;
+    battery(page, mv);
     bool regional = view != DISPLAY_PAGE && view == record->view;
     state->action = reuse ? REFRESH_SKIP :
         refresh_plan(&state->mask, state->known ? state->previous : NULL, page,
@@ -71,6 +73,6 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
         record->view = view;
         record->valid = true;
     }
-    layout_battery(page, 0);
+    battery(page, 0);
     return err;
 }

@@ -1,6 +1,7 @@
 #include "refresh.h"
 #include "epd_mask.h"
 #include "layout_module.h"
+#include "library_nav.h"
 #include "battery_module.h"
 #include <assert.h>
 #include <stdio.h>
@@ -56,11 +57,17 @@ static void show(display_view_t view, unsigned limit, refresh_action_t expected)
 
 int main(void)
 {
-    layout_page(page, "Library\n\nBook A", 0, "Book 1 of 2");
+    library_layout_t view = {.total = 2, .names = {"Book_A.EPUB", "Book B.epub"}, .chapters = {1}};
+    layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
     show(DISPLAY_LIBRARY, 10, REFRESH_SKIP);
-    layout_page(page, "Library\n\nBook B", 0, "Book 2 of 2");
+    view.focus = library_move(0, 0, 2, 1);
+    assert(view.focus == 1);
+    layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_REGION);
+    // A row selection leaves the header, toolbar and all other rows alone.
+    for (unsigned y = 0; y < UI_NATIVE_HEIGHT; ++y)
+        assert(!(state.mask.rows[y] & ~(((UINT64_C(1) << 50) - 1) ^ ((UINT64_C(1) << 35) - 1))));
     // Opposite corners, odd/even nibbles and adjacent output words.
     page[0] ^= 0x0f;
     page[7] ^= 0xf0;
@@ -88,7 +95,7 @@ int main(void)
     assert(record.count == 0);
     page[0] ^= 1;
     show(DISPLAY_LIBRARY, 0, REFRESH_FULL);
-    page[0] ^= 1;
+    layout_page(page, "Settings", 0, "Settings");
     show(DISPLAY_SETTINGS, 10, REFRESH_FULL);
     memset(page, 0, sizeof(page));
     layout_battery(page, 0);
@@ -111,8 +118,34 @@ int main(void)
     page[0] ^= 1;
     show(DISPLAY_PAGE, 10, REFRESH_FULL);
     state = (refresh_state_t){0};
+    layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
     page[0] ^= 1;
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
+    assert(library_move(0, 0, 2, -1) == LIB_RESCAN);
+    assert(library_move(1, 0, 2, 1) == LIB_WIFI);
+    assert(library_move(LIB_RESCAN, 0, 0, 1) == LIB_WIFI);
+    assert(library_move(4, 0, 12, 1) == LIB_NEXT);
+    assert(library_move(1, 10, 12, 1) == LIB_PREVIOUS);
+    assert(library_move(LIB_PREVIOUS, 10, 12, 1) == LIB_WIFI);
+    for (unsigned count = 0; count <= 64; ++count) {
+        for (unsigned first = 0; first < (count ? count : 1); first += LIBRARY_ROWS) {
+            for (unsigned item = 0; item < LIB_END; ++item) {
+                if (!library_available(item, first, count)) continue;
+                unsigned next = library_move(item, first, count, 1);
+                assert(library_move(next, first, count, -1) == item);
+            }
+        }
+    }
+    view = (library_layout_t){.missing=true, .focus=LIB_RESCAN};
+    layout_library(page, &view);
+    view.missing = false;
+    layout_library(history, &view);
+    assert(memcmp(page, history, sizeof(page)));
+    view = (library_layout_t){.total=12, .first=5, .focus=LIB_PREVIOUS,
+        .names={"Book_With_Very_Long_Name_And_Many_Words.epub", "ééééééééééééééééééééééééé.epub",
+                "Title.epub", "Title 2.epub", "Title 3.epub"}};
+    layout_library(page, &view);
+    puts("Library navigation and rendering passed");
     puts("Regional refresh, battery, wake, cleanup and recovery passed");
 }

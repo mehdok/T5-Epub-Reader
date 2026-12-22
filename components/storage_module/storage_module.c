@@ -39,7 +39,7 @@ esp_err_t storage_scan(library_t *library)
     if (err != ESP_OK) return err;
 
     DIR *dir = opendir(BOOK_DIR);
-    if (!dir) return ESP_ERR_NOT_FOUND;
+    if (!dir) return errno == ENOENT ? ESP_OK : ESP_FAIL;
     struct dirent *entry;
     while (library->count < BOOK_LIMIT && (entry = readdir(dir))) {
         const char *ext = strrchr(entry->d_name, '.');
