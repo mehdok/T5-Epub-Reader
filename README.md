@@ -8,7 +8,7 @@ Read DRM-free EPUBs on the **LilyGO T5 4.7-inch ESP32-S3** with the non-touch 96
   <img src="docs/settings-screen.png" width="30%" alt="Settings with separate refresh modes for reading and menus">
 </p>
 
-[Get started](#get-started) · [Reader guide](docs/user-guide.md) · [Development](docs/development.md) · [Roadmap](TODO.md)
+[Get started](#get-started) · [Reader guide](docs/user-guide.md) · [Development](docs/development.md) · [Enclosure prototype](enclosure/README.md) · [Roadmap](TODO.md)
 
 ## Reading features
 
