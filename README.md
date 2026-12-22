@@ -86,6 +86,18 @@ Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu
 - The first menu opening loads the contents from the microSD cache or builds and saves them from the EPUB. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
 - The index covers the first 512 linear documents and up to 512 entries. A plus after the count indicates a limit was reached. Navigation documents are limited to 512 KiB. Unsupported targets outside the linear XHTML spine are skipped. A missing heading in a known document reports an error on selection. Ordinary page turns remain available without an index.
 
+### Formatted chapters, diagrams and links
+
+Headings, emphasis, nested bullet and numbered lists, quotations, horizontal rules, captions and code render automatically. Code uses 20 px IBM Plex Mono. The reader keeps the original whitespace in memory and compresses deep leading indentation on screen. Long lines wrap. Short table rows can show up to four cells side by side. Wider or taller rows use stacked cells.
+
+JPEG and PNG figures appear between lines of text. Grayscale ink preserves shading and monochrome ink uses dithering. The first visit can take longer while the reader decodes and caches artwork. No re-upload or cache reset is needed. A book's printed chapter numbers may differ from the footer, which counts linear EPUB documents including front matter.
+
+1. Tap the wheel centre on a page, move down three times and select **Images and links**.
+2. Select an image for a full-page grayscale view. Press to toggle between fit and 2× zoom. Move the wheel to cycle through top left, top right, bottom left and bottom right. Hold for one second to go back. Viewing a diagram leaves the reading position unchanged.
+3. Select a local link to go to its target. Open **Images and links → Return from link** to return to the last origin. This one-step history lasts while the book remains open. External URLs are never fetched.
+
+See the [rich text plan and implementation notes](docs/RICH_TEXT_PLAN.md) for the supported style subset, test procedure and known limits.
+
 ## Settings
 
 Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Saved preferences update immediately on the inserted card. Typography changes save when you select Apply to all books. If saving fails, choose Done to retry or use Back to leave with changes still pending. [Settings preview](docs/settings-screen.png) · [Cleanup confirmation](docs/deep-clean-screen.png)
@@ -165,6 +177,6 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 ## Current limits
 
-This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images inside chapters use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
+This reader supports a reflowable subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Unsupported images use alt text where available. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, SVG and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
 
 Physical controls, panel timing, Wi-Fi transfers, SD communication, ROM decompression and power behavior still need on-device verification.

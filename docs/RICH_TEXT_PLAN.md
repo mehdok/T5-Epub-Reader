@@ -24,3 +24,33 @@ Keep ESP-IDF, C, the existing panel driver, typography controls and three page s
 ## Verification
 
 Run the sanitizer-backed host suite, web tests and ESP32-S3 build. Add fixtures for nested emphasis, numbered and nested lists, preformatted whitespace, malformed resources, captions, styles, anchors, tables and local links. Compare measured and drawn offsets, check forward progress, reflow, staging rollback, legacy resume, grayscale and binary output. Inspect representative rendered pages from the ESP32 book. Check image cache reuse and recovery. On the board, verify page-turn latency, ghosting, sleep/wake, memory headroom and image navigation with real microSD storage.
+
+## Implementation and verification
+
+All six phases are integrated in the firmware. [Reader controls](../README.md#formatted-chapters-diagrams-and-links) and [cache records](storage.md#chapter-figures) describe device use and storage.
+
+- [Extraction](../components/epub_module/epub_rich.c) attaches at most 16,384 style runs and 1,024 local resources to a chapter. The XML parser bounds depth at 64. Plain extraction remains available when the rich chapter exceeds text or run capacity. Sessions and chapter checkpoints stay on the same card.
+- CSS is additive. The reader accepts element, class and element-class selectors, inline declarations and up to eight style sources of 64 KiB each with 96 rules total. It recognizes bold weight, italic or oblique style, underline, monospace and preformatted whitespace. It does not implement specificity, inherited style resets, complex selectors or publisher geometry.
+- [Layout](../components/layout_module/private_include/rich_layout.inc) uses the reader's bitmap fonts for text, synthetic weight and slant, and IBM Plex Mono for code. Four-column tabs and deep indentation are compacted to fit the narrow panel. Simple rows fit up to four cells with eight lines per cell. Longer content falls back to sequential presentation. Cell spanning and exact print layout are unsupported.
+- [Chapter staging](../components/app/app_reader.c) swaps the text and its formatting together. The normal three display slots are retained. The app keeps one decoded raster and releases it on chapter exchange or close. A long jump can require reading uncached image dimensions. Local links resolve within the indexed linear spine and retain one return position in RAM.
+- The [figure cache](../components/library_manager/cache.c) stores 8-bit grayscale pixels for normal and enlarged views. The decoder accepts local JPEG and PNG resources up to 2 MiB encoded, 4,096 pixels on either side and 5 million pixels for streaming RGB/RGBA PNG or 2.2 million for full-buffer decoding. Unsupported images use their descriptions when present. SVG and external media are skipped.
+
+### Reproduce the checks
+
+Run from the project root. Supply an absolute EPUB path and an existing directory for optional raw frame exports. These are native 4-bit 960 × 540 packed frames from the first 32 pages of each of the first 12 spine documents. The measurement and drawing test walks the entire book.
+
+```sh
+sh tests/run_host.sh
+node tests/web_ui_test.js
+mkdir -p build/examples
+sh tests/library_host.sh 100 "/absolute/path/to/book.epub" "$PWD/build/examples"
+```
+
+The synthetic tests exercise legacy position translation, reflow, staging rollback, image fit and zoom, local link return, style extraction and damaged cache recovery. On the host, measured and drawn page breaks agreed for the following books with default typography. Page counts are local layout results and can change with typography.
+
+| Local test EPUB | Linear documents | Pages | Raster references rendered |
+|---|---:|---:|---:|
+| Developing IoT Projects with ESP32, second edition | 9 | 447 | 50 |
+| Nikola Tesla, Project Gutenberg 39272 | 10 | 1,525 | 226 |
+
+The ESP32-S3 build produced a 1,349,232-byte application with 68% of its partition free. Physical panel quality, cold microSD latency, available RAM under load and deep-sleep restoration still require device verification.

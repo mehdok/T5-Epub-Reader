@@ -19,6 +19,7 @@ The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itse
     │   ├── library.idx
     │   ├── covers/a3f82b10.bin
     │   ├── toc/a3f82b10.bin
+    │   ├── figures/3bf0129c.bin
     │   └── write.tmp          Only during writes or after interruption
     └── b472ce91.rd1           First saved position for another book
 ```
@@ -30,12 +31,14 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | Books | Put EPUBs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` (case insensitive). |
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
 | Session | The current v6 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography and library preferences. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
-| Per-book progress | Each v1 record stores a zero-based linear spine index and a byte offset in normalized UTF-8 chapter text. Repagination uses that offset to find the passage. |
-| Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails and contents. |
+| Per-book progress | Each v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
+| Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails, contents and grayscale figures. |
 
 [Settings storage](../components/settings/settings.c) alternates slots by sequence number, flushes writes and checks the CRC on load. The highest valid sequence wins. Keep both slots so the older one can recover a torn write. These are binary firmware records. Editing them as text can invalidate them.
 
 The eight hexadecimal digits in a progress filename come from a CRC32 over the full device path and, when available, the file size and modification time. A rename, a changed timestamp or a replacement may make the book appear new. Web edits invalidate the old cache entry and leave the old progress records in place. Restoring a backup with the same path, size and timestamp helps preserve the association. CRC32 collisions are possible.
+
+On first opening a nonzero legacy position, the reader counts non-whitespace bytes before the old offset and finds the corresponding position in the formatted stream. Extra indentation and structural markers do not contribute to this count. This preserves a passage approximately when page boundaries change. The next successful display saves the translated checkpoint. Back up the `reader` records before downgrading firmware because older versions cannot interpret tagged positions.
 
 ## How the library loads
 
@@ -54,6 +57,14 @@ See [cache.c](../components/library_manager/cache.c) for the serializer. Integer
 | `library.idx` | 12-byte header with ASCII `LIB`, version byte 1 and record count. Each 549-byte record holds identity, title (160), first creator (96), cover flag (1) and CRC (4). Only indexed books have records. |
 | `covers/<key>.bin` | 296-byte header with `IMG`, version 2, identity and CRC. A 24,300-byte bitmap plus CRC follows. Each of 270 rows has 180 grayscale pixels packed two per byte, left pixel in the high nibble. |
 | `toc/<key>.bin` | 296-byte header with `TOC`, version 1, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
+
+### Chapter figures
+
+`reader/cache/figures/<key>.bin` uses a CRC32 over the 288-byte book identity followed by the zero-padded 512-byte archive member path. The file starts with a 296-byte `FIG` version 1 identity block. The next 524 bytes store the member path, width and height as two little-endian 32-bit integers, and CRC. A final block contains width × height one-byte grayscale samples in row order followed by CRC. Maximum raster size is 1080 × 1600. Measurement reads just the header on a cache hit. Drawing checks the pixel block and reloads a damaged figure from the EPUB.
+
+Figure files can take considerably more space than covers. Delete just `reader/cache/figures/` with the device off to reclaim space. Renames and removals can leave old figure files behind. Existing reading positions, navigation and thumbnails are independent of this folder.
+
+### Library covers
 
 Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 180 × 270 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values into one output row at a time. JPEG and other PNG formats use the [vendored C decoder](../components/library_manager/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon or a generated cover in Grid.
 

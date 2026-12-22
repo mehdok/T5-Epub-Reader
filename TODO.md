@@ -52,7 +52,13 @@
 - [ ] Add screen orientation while preserving reading location.
 - [ ] Add reading progress display options and battery voltage information.
 
-## 6. Low-priority investigations
+## 6. Rich EPUB reading
+
+- [x] Implement the [rich text plan](docs/RICH_TEXT_PLAN.md) with styled pagination, IBM Plex Mono, basic CSS, table rows, inline diagrams, local links and image zoom.
+- [ ] Verify first and repeat image loads, wheel zoom, page-turn latency, stack and PSRAM headroom on LilyGO hardware. Compare Fast dithering with grayscale and test wake on a diagram.
+- [ ] Evaluate SVG wrappers, complex tables, richer CSS and multiple link history if needed.
+
+## 7. Low-priority investigations
 
 - [ ] Investigate uploading custom fonts through the web interface and storing them on microSD. Compare browser-generated glyphs with on-device font loading. Check format support, memory use, validation and fallback when a font is unavailable.
 
