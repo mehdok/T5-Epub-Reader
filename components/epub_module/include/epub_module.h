@@ -2,12 +2,34 @@
 #define EPUB_MODULE_H
 
 #include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
 
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+enum { EPUB_TOC_LIMIT = 512 };
+typedef struct {
+    char label[160], fragment[96];
+    uint32_t chapter, offset; // UINT32_MAX means unresolved.
+    bool nested;
+} epub_section_t;
+
+typedef struct {
+    char title[160];
+    unsigned count;
+    bool numbered, truncated;
+    epub_section_t entries[EPUB_TOC_LIMIT];
+} epub_contents_t;
+
+// Caller owns the index. Allocate it in PSRAM, never on a task stack.
+esp_err_t epub_contents_load(const char *path, epub_contents_t *contents);
+// Resolve all matching anchors while normalizing this chapter.
+esp_err_t epub_read_indexed(const char *path, unsigned index, char *out, size_t capacity,
+                            epub_contents_t *contents);
 
 /**
  * Read the zero-based chapter in the linear spine of a DRM-free EPUB.

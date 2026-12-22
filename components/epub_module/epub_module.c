@@ -4,8 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "epub_xml.h"
-#include "epub_zip.h"
+#include "epub_package.h"
 
 #define CONTAINER_LIMIT (64U * 1024)
 #define PACKAGE_LIMIT (512U * 1024)
@@ -27,7 +26,7 @@ static int hex_digit(char c)
     return -1;
 }
 
-static esp_err_t resolve_path(const char *base, epub_span_t reference, char *out)
+esp_err_t epub_resolve_path(const char *base, epub_span_t reference, char *out)
 {
     char raw[EPUB_PATH_CAPACITY];
     esp_err_t err = epub_xml_unescape(reference, raw, sizeof(raw));
@@ -197,7 +196,7 @@ static esp_err_t find_manifest_item(const epub_xml_event_t *event, void *context
     return ESP_OK;
 }
 
-static esp_err_t find_chapter(epub_zip_t *zip, unsigned index, char *chapter_path)
+esp_err_t epub_package_read(epub_zip_t *zip, char *package_path, char **package, size_t *length)
 {
     char *xml = NULL;
     size_t size;
@@ -206,11 +205,10 @@ static esp_err_t find_chapter(epub_zip_t *zip, unsigned index, char *chapter_pat
         return result;
     }
 
-    char package_path[EPUB_PATH_CAPACITY];
     container_t container = {0};
     result = epub_xml_parse(xml, size, find_rootfile, &container);
     if (result == ESP_OK) {
-        result = container.package.size ? resolve_path("", container.package, package_path)
+        result = container.package.size ? epub_resolve_path("", container.package, package_path)
                                         : ESP_ERR_INVALID_RESPONSE;
     }
     free(xml);
@@ -218,10 +216,15 @@ static esp_err_t find_chapter(epub_zip_t *zip, unsigned index, char *chapter_pat
         return result;
     }
 
-    result = epub_zip_read(zip, package_path, PACKAGE_LIMIT, &xml, &size);
-    if (result != ESP_OK) {
-        return result;
-    }
+    return epub_zip_read(zip, package_path, PACKAGE_LIMIT, package, length);
+}
+
+static esp_err_t find_chapter(epub_zip_t *zip, unsigned index, char *chapter_path)
+{
+    char *xml, package_path[EPUB_PATH_CAPACITY];
+    size_t size;
+    esp_err_t result = epub_package_read(zip, package_path, &xml, &size);
+    if (result != ESP_OK) return result;
     spine_t spine = { .index = index };
     result = epub_xml_parse(xml, size, find_spine_item, &spine);
     if (result == ESP_OK && !spine.found_spine) {
@@ -243,7 +246,7 @@ static esp_err_t find_chapter(epub_zip_t *zip, unsigned index, char *chapter_pat
         } else if (!epub_span_eq(manifest.media_type, XHTML_MEDIA_TYPE)) {
             result = ESP_ERR_NOT_SUPPORTED;
         } else {
-            result = resolve_path(package_path, manifest.href, chapter_path);
+            result = epub_resolve_path(package_path, manifest.href, chapter_path);
         }
     }
     free(xml);
@@ -254,6 +257,8 @@ typedef struct {
     char *output;
     size_t capacity;
     size_t used;
+    epub_contents_t *contents;
+    unsigned index;
     unsigned body_depth;
     unsigned skip_depth;
     char separator;
@@ -317,6 +322,23 @@ static esp_err_t append_text(chapter_text_t *chapter, epub_span_t text, bool ent
     return ESP_OK;
 }
 
+// A block break or space may still be pending. Record the byte boundary
+// now and advance past the actual separator once normalization is complete.
+static void capture_anchor(chapter_text_t *chapter, const epub_xml_event_t *event)
+{
+    if (!chapter->contents) return;
+    epub_span_t id = epub_xml_attr(event, "id");
+    if (!id.size) id = epub_xml_attr(event, "xml:id");
+    if (!id.size && epub_xml_name(event->name, "a")) id = epub_xml_attr(event, "name");
+    char decoded[96];
+    if (!id.size || epub_xml_unescape(id, decoded, sizeof(decoded)) != ESP_OK) return;
+    for (unsigned i = 0; i < chapter->contents->count; ++i) {
+        epub_section_t *entry = &chapter->contents->entries[i];
+        if (entry->chapter == chapter->index && entry->offset == UINT32_MAX &&
+            !strcmp(entry->fragment, decoded)) entry->offset = chapter->used;
+    }
+}
+
 static esp_err_t collect_text(const epub_xml_event_t *event, void *context)
 {
     chapter_text_t *chapter = context;
@@ -328,6 +350,7 @@ static esp_err_t collect_text(const epub_xml_event_t *event, void *context)
             if (chapter->found_body) {
                 return ESP_ERR_INVALID_RESPONSE;
             }
+            capture_anchor(chapter, event);
             chapter->found_body = true;
             chapter->body_depth = event->depth;
         } else if (event->kind == EPUB_XML_END) {
@@ -353,6 +376,7 @@ static esp_err_t collect_text(const epub_xml_event_t *event, void *context)
         chapter->skip_depth = event->depth;
         return ESP_OK;
     }
+    if (event->kind == EPUB_XML_START) capture_anchor(chapter, event);
     if (block_element(event->name) ||
         (event->kind == EPUB_XML_START && epub_xml_name(event->name, "br"))) {
         text_separator(chapter, '\n');
@@ -372,6 +396,12 @@ static esp_err_t collect_text(const epub_xml_event_t *event, void *context)
 
 esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t capacity)
 {
+    return epub_read_indexed(path, index, out, capacity, NULL);
+}
+
+esp_err_t epub_read_indexed(const char *path, unsigned index, char *out, size_t capacity,
+                            epub_contents_t *contents)
+{
     if (!out || !capacity) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -385,6 +415,10 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
         return ESP_FAIL;
     }
 
+    for (unsigned i = 0; contents && i < contents->count; ++i) {
+        epub_section_t *entry = &contents->entries[i];
+        if (entry->chapter == index && *entry->fragment) entry->offset = UINT32_MAX;
+    }
     epub_zip_t zip;
     esp_err_t result = epub_zip_open(&zip, file);
     char chapter_path[EPUB_PATH_CAPACITY];
@@ -396,7 +430,8 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
         size_t size;
         result = epub_zip_read(&zip, chapter_path, CHAPTER_LIMIT, &xml, &size);
         if (result == ESP_OK) {
-            chapter_text_t chapter = { .output = out, .capacity = capacity };
+            chapter_text_t chapter = { .output = out, .capacity = capacity,
+                                       .contents = contents, .index = index };
             result = epub_xml_parse(xml, size, collect_text, &chapter);
             if (result == ESP_OK && !chapter.found_body) {
                 result = ESP_ERR_INVALID_RESPONSE;
@@ -404,6 +439,16 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
             out[result == ESP_OK ? chapter.used : 0] = '\0';
             free(xml);
         }
+    }
+    for (unsigned i = 0; contents && i < contents->count; ++i) {
+        epub_section_t *entry = &contents->entries[i];
+        if (entry->chapter != index || !*entry->fragment || entry->offset == UINT32_MAX) continue;
+        if (result != ESP_OK) {
+            entry->offset = UINT32_MAX;
+            continue;
+        }
+        while (epub_xml_space(out[entry->offset])) ++entry->offset;
+        if (!out[entry->offset]) entry->offset = UINT32_MAX;
     }
     fclose(file);
     return result;

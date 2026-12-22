@@ -1,0 +1,260 @@
+#include "epub_module.h"
+#include "epub_package.h"
+#include "esp_heap_caps.h"
+#include <stdlib.h>
+#include <string.h>
+
+// The OPF can put its manifest before or after its spine. Collect linear IDs
+// first, then resolve only those resources and the two navigation documents.
+typedef struct {
+    epub_contents_t *toc;
+    char opf[EPUB_PATH_CAPACITY], nav[EPUB_PATH_CAPACITY], ncx[EPUB_PATH_CAPACITY];
+    char ids[EPUB_TOC_LIMIT][128], files[EPUB_TOC_LIMIT][EPUB_PATH_CAPACITY];
+    unsigned count;
+    bool title;
+    epub_span_t ncx_id;
+} package_t;
+
+static bool token(epub_span_t list, const char *word)
+{
+    size_t i = 0;
+    while (i < list.size) {
+        while (i < list.size && epub_xml_space(list.data[i])) ++i;
+        size_t start = i;
+        while (i < list.size && !epub_xml_space(list.data[i])) ++i;
+        if (epub_span_eq((epub_span_t){list.data + start, i - start}, word)) return true;
+    }
+    return false;
+}
+
+// Keep inline markup, entities and whitespace consistent across label fragments.
+static void append(char *dst, size_t cap, const epub_xml_event_t *e)
+{
+    size_t n = strlen(dst);
+    for (size_t i = 0; i < e->text.size;) {
+        const char *p = e->text.data + i;
+        char decoded[4];
+        size_t bytes = 1, consumed = 0;
+        if (*p == '&' && e->kind == EPUB_XML_TEXT)
+            consumed = epub_xml_entity((epub_span_t){p, e->text.size - i}, decoded, &bytes);
+        if (consumed) p = decoded;
+        else {
+            bytes = 1;
+            while (i + bytes < e->text.size && (e->text.data[i+bytes] & 0xc0) == 0x80) ++bytes;
+            consumed = bytes;
+        }
+        i += consumed;
+        if (epub_xml_space(*p)) {
+            if (!n || dst[n-1] == ' ') continue;
+            p = " ";
+        }
+        if (n + bytes >= cap) break;
+        memcpy(dst+n, p, bytes);
+        n += bytes;
+    }
+    dst[n] = 0;
+}
+
+static void trim(char *label)
+{
+    size_t n = strlen(label);
+    if (n && label[n-1] == ' ') label[n-1] = 0;
+}
+
+static esp_err_t spine(const epub_xml_event_t *e, void *ctx)
+{
+    package_t *p = ctx;
+    if (e->kind == EPUB_XML_TEXT || e->kind == EPUB_XML_CDATA) {
+        if (p->title) append(p->toc->title, sizeof(p->toc->title), e);
+    } else if (e->depth == 2 && epub_xml_name(e->parent, "metadata") && epub_xml_name(e->name, "title")) {
+        p->title = e->kind == EPUB_XML_START && !*p->toc->title;
+    } else if (e->kind == EPUB_XML_START && e->depth == 1 && epub_xml_name(e->name, "spine")) {
+        p->ncx_id = epub_xml_attr(e, "toc");
+    } else if (e->kind == EPUB_XML_START && e->depth == 2 && epub_xml_name(e->parent, "spine") &&
+               epub_xml_name(e->name, "itemref") && !epub_span_eq(epub_xml_attr(e, "linear"), "no")) {
+        if (p->count == EPUB_TOC_LIMIT) p->toc->truncated = true;
+        else {
+            char *id = p->ids[p->count++];
+            if (epub_xml_unescape(epub_xml_attr(e, "idref"), id, sizeof(p->ids[0])) != ESP_OK) *id = 0;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t manifest(const epub_xml_event_t *e, void *ctx)
+{
+    package_t *p = ctx;
+    if (e->kind != EPUB_XML_START || e->depth != 2 || !epub_xml_name(e->parent, "manifest") ||
+        !epub_xml_name(e->name, "item")) return ESP_OK;
+    epub_span_t type = epub_xml_attr(e, "media-type"), id = epub_xml_attr(e, "id");
+    bool xhtml = epub_span_eq(type, "application/xhtml+xml");
+    if (!xhtml && !epub_span_eq(type, "application/x-dtbncx+xml")) return ESP_OK;
+    char path[EPUB_PATH_CAPACITY], key[128];
+    if (epub_resolve_path(p->opf, epub_xml_attr(e, "href"), path) != ESP_OK ||
+        epub_xml_unescape(id, key, sizeof(key)) != ESP_OK || !*key) return ESP_OK;
+    if (!xhtml) {
+        if (!*p->ncx || epub_span_eq(p->ncx_id, key)) strcpy(p->ncx, path);
+        return ESP_OK;
+    }
+    if (token(epub_xml_attr(e, "properties"), "nav")) strcpy(p->nav, path);
+    for (unsigned i = 0; i < p->count; ++i)
+        if (!strcmp(p->ids[i], key)) strcpy(p->files[i], path);
+    return ESP_OK;
+}
+
+typedef struct {
+    package_t *package;
+    const char *base;
+    unsigned root, label, level, point;
+    bool ncx;
+    char text[160];
+    epub_span_t link;
+} navigation_t;
+
+static bool fragment(epub_span_t ref, char *out, size_t capacity)
+{
+    char raw[EPUB_PATH_CAPACITY];
+    if (epub_xml_unescape(ref, raw, sizeof(raw)) != ESP_OK) return false;
+    size_t n = 0;
+    for (const char *p = raw; *p; ++p) {
+        unsigned char c = *p;
+        if (c == '%') {
+            if (!p[1] || !p[2] || strspn(p+1, "0123456789abcdefABCDEF") < 2) return false;
+            char hex[] = {p[1], p[2], 0};
+            c = strtoul(hex, NULL, 16);
+            p += 2;
+        }
+        if (c < 32 || n + 1 >= capacity) return false;
+        out[n++] = c;
+    }
+    out[n] = 0;
+    return true;
+}
+
+static void add(navigation_t *nav)
+{
+    package_t *p = nav->package;
+    epub_contents_t *toc = p->toc;
+    trim(nav->text);
+    if (!*nav->text || !nav->link.size) return;
+    if (toc->count == EPUB_TOC_LIMIT) {
+        toc->truncated = true;
+        return;
+    }
+    epub_span_t ref = nav->link;
+    const char *hash = memchr(ref.data, '#', ref.size);
+    char path[EPUB_PATH_CAPACITY];
+    epub_section_t *entry = &toc->entries[toc->count];
+    *entry = (epub_section_t){.nested = nav->level > 1};
+    if (hash) {
+        epub_span_t part = {hash+1, ref.size - (size_t)(hash+1-ref.data)};
+        ref.size = hash-ref.data;
+        if (!fragment(part, entry->fragment, sizeof(entry->fragment))) return;
+        if (*entry->fragment) entry->offset = UINT32_MAX;
+    }
+    if (!ref.size) strcpy(path, nav->base);
+    else if (epub_resolve_path(nav->base, ref, path) != ESP_OK) return;
+    for (unsigned i = 0; i < p->count; ++i) {
+        if (strcmp(path, p->files[i])) continue;
+        entry->chapter = i;
+        strcpy(entry->label, nav->text);
+        ++toc->count;
+        return;
+    }
+}
+
+static esp_err_t navigation(const epub_xml_event_t *e, void *ctx)
+{
+    navigation_t *n = ctx;
+    if (e->kind == EPUB_XML_TEXT || e->kind == EPUB_XML_CDATA) {
+        if (n->label) append(n->text, sizeof(n->text), e);
+        return ESP_OK;
+    }
+    bool start = e->kind == EPUB_XML_START;
+    unsigned depth = e->depth + 1;
+    if (!n->root) {
+        if (!start) return ESP_OK;
+        if (n->ncx ? epub_xml_name(e->name, "navMap") :
+            epub_xml_name(e->name, "nav") && (token(epub_xml_attr(e, "epub:type"), "toc") ||
+                                              token(epub_xml_attr(e, "role"), "doc-toc")))
+            n->root = depth;
+    } else if (!start && depth == n->root) {
+        n->root = 0;
+    } else if (!n->ncx) {
+        if (epub_xml_name(e->name, "ol") || epub_xml_name(e->name, "ul")) {
+            if (start) ++n->level;
+            else if (n->level) --n->level;
+        } else if (start && epub_xml_name(e->name, "a")) {
+            n->label = depth;
+            n->text[0] = 0;
+            n->link = epub_xml_attr(e, "href");
+        } else if (!start && n->label == depth) {
+            add(n);
+            n->label = 0;
+        }
+    } else if (epub_xml_name(e->name, "navPoint")) {
+        // NCX puts a parent's label and content before any child navPoints.
+        if (start) {
+            ++n->level;
+            n->point = depth;
+            n->text[0] = 0;
+        } else {
+            if (n->level) --n->level;
+            n->point = 0;
+        }
+    } else if (start && n->point && epub_xml_name(e->name, "navLabel")) {
+        n->label = depth;
+    } else if (!start && depth == n->label) {
+        n->label = 0;
+    } else if (start && n->point && epub_xml_name(e->name, "content")) {
+        n->link = epub_xml_attr(e, "src");
+        add(n);
+        n->point = 0;
+    }
+    return ESP_OK;
+}
+
+esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
+{
+    if (!path || !toc) return ESP_ERR_INVALID_ARG;
+    memset(toc, 0, sizeof(*toc));
+    FILE *file = fopen(path, "rb");
+    if (!file) return ESP_FAIL;
+    package_t *p = heap_caps_malloc(sizeof(*p), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) {
+        fclose(file);
+        return ESP_ERR_NO_MEM;
+    }
+    memset(p, 0, sizeof(*p));
+    p->toc = toc;
+    epub_zip_t zip;
+    char *xml = NULL;
+    size_t size;
+    esp_err_t err = epub_zip_open(&zip, file);
+    if (err == ESP_OK) err = epub_package_read(&zip, p->opf, &xml, &size);
+    if (err == ESP_OK) err = epub_xml_parse(xml, size, spine, p);
+    if (err == ESP_OK) err = epub_xml_parse(xml, size, manifest, p);
+    free(xml);
+    trim(toc->title);
+    if (err == ESP_OK) {
+        for (unsigned i = 0; i < 2 && !toc->count; ++i) {
+            const char *base = i ? p->ncx : p->nav;
+            if (!*base || epub_zip_read(&zip, base, 512*1024, &xml, &size) != ESP_OK) continue;
+            navigation_t nav = {.base = base, .package = p, .ncx = i != 0};
+            if (epub_xml_parse(xml, size, navigation, &nav) != ESP_OK) toc->count = 0;
+            free(xml);
+        }
+        if (!toc->count) {
+            toc->numbered = true;
+            for (unsigned i = 0; i < p->count; ++i) {
+                if (!*p->files[i]) continue;
+                epub_section_t *entry = &toc->entries[toc->count++];
+                *entry = (epub_section_t){.chapter = i};
+                snprintf(entry->label, sizeof(entry->label), "Section %u", i+1);
+            }
+        }
+    }
+    free(p);
+    fclose(file);
+    return err;
+}

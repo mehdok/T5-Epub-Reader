@@ -74,6 +74,29 @@ def run_tests(directory):
     write_fixture(bad_xml, zipfile.ZIP_DEFLATED, "3.0",
                   "<html><body><p>Unclosed paragraph</body></html>")
 
+    links = """<item properties="cover nav" media-type="application/xhtml+xml" href="nav.xhtml" id="nav"/>
+    <item media-type="application/x-dtbncx+xml" href="index.ncx" id="ncx"/>"""
+    package = PACKAGE.replace("<opf:spine>", '<metadata><dc:title>Wind &amp; Sea</dc:title></metadata><opf:spine toc="ncx">').replace("<opf:manifest>", "<opf:manifest>" + links)
+    chapter = """<html><body><p>Le café &amp; ice</p><h2 id="sét"> Heading</h2>
+    <p>One <a name="mark"/>word</p><span id="empty"/></body></html>"""
+    nav = """<html><body><nav epub:type="landmarks"><a href="../Text/second.xhtml">Skip</a></nav>
+    <nav epub:type="toc"><ol><li><a href="../Text/chapter%20one.xhtml">First &amp; <em>last</em></a>
+    <ol><li><a href="../Text/chapter%20one.xhtml#s%C3%A9t">Sub</a></li></ol></li>
+    <li><a href="../Text/chapter%20one.xhtml#mark">Named</a></li>
+    <li><a href="../Text/chapter%20one.xhtml#missing">Broken</a></li>
+    <li><a href="../Text/chapter%20one.xhtml#empty">Empty</a></li>
+    <li><a href="https://invalid.example/">External</a></li>
+    <li><a href="../Text/second.xhtml">Second</a></li></ol></nav></body></html>"""
+    ncx = """<ncx><navMap><navPoint><navLabel><text>One</text></navLabel>
+    <content src="../Text/chapter%20one.xhtml"/><navPoint><navLabel><text>Two</text></navLabel>
+    <content src="../Text/second.xhtml"/></navPoint></navPoint></navMap></ncx>"""
+    for version in (2, 3):
+        path = directory / f"nav{version}.epub"
+        write_fixture(path, zipfile.ZIP_DEFLATED, str(version), chapter, package)
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr("EPUB/ops/nav.xhtml", nav if version == 3 else "<bad")
+            archive.writestr("EPUB/ops/index.ncx", ncx)
+
     executable = directory / "test_epub"
     compiler = shlex.split(os.environ.get("CC", "cc"))
     flags = shlex.split(os.environ.get("CFLAGS", ""))
@@ -81,10 +104,10 @@ def run_tests(directory):
         *compiler, "-std=c17", "-Wall", "-Wextra", "-Werror", *flags,
         "-I", str(TESTS / "host_include"), "-I", str(COMPONENT / "include"),
         "-I", str(COMPONENT / "private_include"),
-        *(COMPONENT / name for name in ("epub_module.c", "epub_zip.c", "epub_xml.c")),
+        *(COMPONENT / name for name in ("epub_module.c", "epub_contents.c", "epub_zip.c", "epub_xml.c")),
         TESTS / "test_epub.c", "-lz", "-o", executable,
     ], check=True)
-    subprocess.run([executable, stored, deflated, large, bad_crc, traversal, bad_xml], check=True)
+    subprocess.run([executable, stored, deflated, large, bad_crc, traversal, bad_xml, directory / "nav2.epub", directory / "nav3.epub"], check=True)
 
 
 if __name__ == "__main__":
