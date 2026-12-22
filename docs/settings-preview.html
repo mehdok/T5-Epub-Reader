@@ -13,9 +13,9 @@ header,footer,.row{display:flex;align-items:center;justify-content:space-between
 header{height:13cqw;padding-bottom:3cqw;border-bottom:.65cqw solid}
 h1{font:normal 9.5cqw Georgia,serif;margin:0;letter-spacing:-.3cqw}
 svg{width:8.2cqw;height:4.5cqw}
-h2{font:700 3.5cqw Arial,sans-serif;letter-spacing:.42cqw;margin:4cqw 0 1.5cqw}
+h2{font:700 3.5cqw Arial,sans-serif;letter-spacing:.42cqw;margin:2cqw 0 1cqw}
 button{color:inherit;background:transparent;font:inherit;cursor:pointer;border:none}
-.row{width:100%;height:9.25cqw;border-bottom:.22cqw solid black;padding:0 2cqw;text-align:left}
+.row{width:100%;height:9cqw;border-bottom:.22cqw solid black;padding:0 2cqw;text-align:left}
 .row span+span{font:4.45cqw Arial,sans-serif}
 .row.active{background:black;color:white}
 footer{margin-top:auto;border-top:.45cqw solid;padding-top:3cqw;justify-content:center;font:4.3cqw Arial,sans-serif}
@@ -48,6 +48,7 @@ const preferences=[
  {section:'Reading',name:'Resume on boot',values:['On','Off'],help:'Open the last book on startup. Each book keeps its place either way.'},
  {name:'Page refresh',values:['Full','Reduced flash','Fast'],help:'Full clears and redraws every page in grayscale.'},
  {name:'Full refresh after',values:['10 pages','20 pages','1 page','3 pages','5 pages'],help:'After this many partial turns the next page gets a full refresh.'},
+ {name:'Typography',help:'Compare fonts on a sample. Reading settings stay unchanged.'},
  {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Fast','Full'],help:'Standard uses four local cleaning cycles.'},
  {name:'Full refresh after',values:['10 updates','5 updates','3 updates','1 update'],help:'Clear the whole screen on the next change after this many partial updates.'},
  {name:'Refresh now',help:'Clear the whole screen once and redraw Settings.'},
@@ -57,16 +58,21 @@ const preferences=[
  {name:'Done',help:'Return to your book or library. Changes save automatically.'}
 ];
 const choices=preferences.map(()=>0);
-let selected=0,confirming=false;
+let selected=0,confirming=false,preview=false;
 const actions=[{name:'Cancel'},{name:'Start deep clean'}];
 const list=()=>confirming?actions:preferences;
-const disabled=i=>!confirming && ((i===2 && choices[1]===0)||(i===4 && choices[3]===3));
+const disabled=i=>!confirming && ((i===2 && choices[1]===0)||(i===5 && choices[4]===3));
 function move(delta){
+ if(preview){activate();return}
  const count=list().length;
  do{selected=(selected+count+delta)%count}while(disabled(selected));
  render();
 }
 function render(){
+ if(preview){
+  $('screen').innerHTML='<button data-index="3" style="padding:0;margin:-6cqw" aria-label="Return to settings"><img src="typography-screen.png" style="display:block;width:100%" alt="Literata typography sample"></button>';
+  return;
+ }
  let html='<header><h1>'+(confirming?'Deep clean':'Settings')+'</h1><svg viewBox="0 0 44 24" aria-label="Sample battery level"><path d="M1 2H39V22H1ZM41 8V16" stroke="black" stroke-width="2" fill="none"/><path d="M6 12H12M15 12H21M24 12H30" stroke="black" stroke-width="12"/></svg></header>';
  if(confirming)html+='<div class="warning">Still seeing shadows after a full refresh?<p>The whole screen will flash, stay dark, then turn white. Allow at least 30 seconds.</p><p>Keep the reader powered until Settings returns. Your books and reading positions stay saved.</p></div>';
  list().forEach((row,i)=>{
@@ -76,23 +82,26 @@ function render(){
  });
  let help=list()[selected].help;
  if(!confirming && selected===1)help=[help,'Grayscale with one local cleaning cycle. Hold 4 sec to refresh.','Experimental black and white pages. Hold 4 sec to refresh.'][choices[1]];
- if(!confirming && selected===3)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Experimental black and white menus. Shadows may build up.','Clear and redraw the whole screen for each menu change.'][choices[3]];
+ if(!confirming && selected===4)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Experimental black and white menus. Shadows may build up.','Clear and redraw the whole screen for each menu change.'][choices[4]];
  if(help)html+='<div id="help">'+help+'</div>';
  $('screen').innerHTML=html+'<footer>Up / Down &nbsp; · &nbsp; Press to '+(list()[selected].values?'change':'select')+'</footer>';
 }
 function activate(){
  const item=list()[selected];
  let note='';
- if(confirming){
+ if(preview || (!confirming && selected===3)){
+  preview=!preview;
+  note=preview?'Static firmware sample. Try the controls on your reader. Press to return.':'Returned to Settings.';
+ }else if(confirming){
   note=selected?'Simulated deep clean complete. The partial refresh counter resets.':'Cancelled. No cleaning performed.';
-  confirming=false;selected=6;
+  confirming=false;selected=7;
  }else if(item.values){
   choices[selected]=(choices[selected]+1)%item.values.length;
   note=item.name+' · '+item.values[choices[selected]];
- }else if(selected===6){
+ }else if(selected===7){
   confirming=true;selected=0;note='Confirm or cancel with the wheel.';
- }else if(selected===5)note='Simulated full refresh. The partial refresh counter resets.';
- else if(selected===8)note='The reader would return to the previous view and enter deep sleep.';
+ }else if(selected===6)note='Simulated full refresh. The partial refresh counter resets.';
+ else if(selected===9)note='The reader would return to the previous view and enter deep sleep.';
  else note='The reader would return to the previous view with your settings saved.';
  $('status').textContent=note;
  render();
