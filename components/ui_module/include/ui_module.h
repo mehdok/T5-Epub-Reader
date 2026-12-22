@@ -18,3 +18,6 @@ esp_err_t ui_module_init(void);
  * The display task is the sole caller. Keep the page immutable until return.
  */
 esp_err_t ui_module_present(const uint8_t *pixels);
+
+/** One 64-bit mask per native row, bit 0 selects pixels 0..15. */
+esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows);

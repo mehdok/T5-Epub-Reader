@@ -1,0 +1,76 @@
+#include "refresh.h"
+#include "esp_rom_crc.h"
+#include "battery_module.h"
+#include "layout_module.h"
+#include <string.h>
+
+enum { WORDS_PER_ROW = UI_NATIVE_WIDTH / 16, BYTES_PER_WORD = 8 };
+_Static_assert(UI_NATIVE_WIDTH % 16 == 0 && WORDS_PER_ROW <= 64, "Invalid scan width");
+
+static refresh_action_t refresh_plan(refresh_mask_t *mask, const uint8_t *previous,
+                              const uint8_t *next, bool allow_partial,
+                              unsigned count, unsigned limit)
+{
+    mask->words = 0;
+    if (!previous) return REFRESH_FULL;
+    if (!allow_partial || count >= limit)
+        return memcmp(previous, next, UI_NATIVE_PAGE_BYTES) ? REFRESH_FULL : REFRESH_SKIP;
+
+    for (unsigned y = 0; y < UI_NATIVE_HEIGHT; ++y) {
+        uint64_t bits = 0;
+        if (memcmp(previous, next, UI_NATIVE_ROW_BYTES)) {
+            for (unsigned x = 0; x < WORDS_PER_ROW; ++x) {
+                unsigned pos = x * BYTES_PER_WORD;
+                if (memcmp(previous + pos, next + pos, BYTES_PER_WORD)) {
+                    bits |= UINT64_C(1) << x;
+                    ++mask->words;
+                }
+            }
+        }
+        mask->rows[y] = bits;
+        previous += UI_NATIVE_ROW_BYTES;
+        next += UI_NATIVE_ROW_BYTES;
+    }
+    if (!mask->words) return REFRESH_SKIP;
+    // Large changes benefit little from masking. Use a cleaning cycle instead.
+    return mask->words * 2 > WORDS_PER_ROW * UI_NATIVE_HEIGHT ? REFRESH_FULL : REFRESH_REGION;
+}
+
+esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
+                          uint8_t *page, display_view_t view, unsigned limit)
+{
+    // Hash the unmodified cache slot. Restore the exact battery overlay on
+    // wake so the reconstructed history matches the physical panel.
+    uint32_t crc = esp_rom_crc32_le(0, page, UI_NATIVE_PAGE_BYTES);
+    bool reuse = state->waking && record->valid && crc == record->crc && view == record->view;
+    state->waking = false;
+    int mv = reuse ? record->mv : battery_module_read_mv();
+    layout_battery(page, mv);
+    bool regional = view != DISPLAY_PAGE && view == record->view;
+    state->action = reuse ? REFRESH_SKIP :
+        refresh_plan(&state->mask, state->known ? state->previous : NULL, page,
+                     regional, record->count, limit);
+    state->partial_error = ESP_OK;
+    esp_err_t err = ESP_OK;
+    if (state->action != REFRESH_SKIP) {
+        record->valid = false;
+        if (state->action == REFRESH_REGION) {
+            state->partial_error = ui_module_present_masked(page, state->mask.rows);
+            if (state->partial_error != ESP_OK) state->action = REFRESH_FULL;
+        }
+        if (state->action == REFRESH_FULL) err = ui_module_present(page);
+    }
+    state->known = err == ESP_OK && state->previous != NULL;
+    if (err == ESP_OK) {
+        if (state->known && (reuse || state->action != REFRESH_SKIP))
+            memcpy(state->previous, page, UI_NATIVE_PAGE_BYTES);
+        if (state->action == REFRESH_FULL) record->count = 0;
+        if (state->action == REFRESH_REGION) ++record->count;
+        record->crc = crc;
+        record->mv = mv;
+        record->view = view;
+        record->valid = true;
+    }
+    layout_battery(page, 0);
+    return err;
+}

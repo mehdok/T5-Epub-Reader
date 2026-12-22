@@ -1,0 +1,9 @@
+menu "Reader display"
+config READER_PARTIAL_LIMIT
+    int "Partial updates before a full refresh (0 disables partial updates)"
+    range 0 100
+    default 10
+    help
+        Count successful regional updates across deep sleep. The next
+        changed frame after this many updates gets a full clear and redraw.
+endmenu

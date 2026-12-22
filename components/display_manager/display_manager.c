@@ -1,11 +1,10 @@
-#include "battery_module.h"
-#include "layout_module.h"
+#include "refresh.h"
+#include "sdkconfig.h"
 #include "display_manager.h"
 #include "ui_module.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
-#include "esp_rom_crc.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -13,34 +12,29 @@
 #include "freertos/task.h"
 #include <inttypes.h>
 
-typedef struct { unsigned slot; int64_t accepted; } job_t;
+typedef struct { unsigned slot; int64_t accepted; display_view_t view; } job_t;
 static QueueHandle_t jobs, results;
 static uint8_t *slots[3];
 
-// Only skip the first repaint after deep sleep, and only for identical pixels.
-static RTC_DATA_ATTR uint32_t retained_crc;
-static RTC_DATA_ATTR bool retained_valid;
+static refresh_state_t state;
+static RTC_DATA_ATTR refresh_record_t retained;
 
 static void present_task(void *arg)
 {
-    bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
+    state.waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
     job_t job;
     while (xQueueReceive(jobs, &job, portMAX_DELAY)) {
         int64_t start = esp_timer_get_time();
-        uint32_t crc = esp_rom_crc32_le(0, slots[job.slot], UI_NATIVE_PAGE_BYTES);
-        bool unchanged = waking && retained_valid && crc == retained_crc;
-        waking = false;
-        esp_err_t err = ESP_OK;
-        if (!unchanged) {
-            // Keep the cached page and wake checksum independent of battery voltage.
-            layout_battery(slots[job.slot], battery_module_read_mv());
-            err = ui_module_present(slots[job.slot]);
-            layout_battery(slots[job.slot], 0);
-        }
-        retained_valid = err == ESP_OK;
-        retained_crc = crc;
-        if (unchanged) ESP_LOGI("display", "Reusing retained page");
-        ESP_LOGI("display", "dispatch_us=%" PRId64 " panel_us=%" PRId64 " result=%s",
+        esp_err_t err = refresh_present(&state, &retained, slots[job.slot], job.view,
+                                        CONFIG_READER_PARTIAL_LIMIT);
+        if (state.partial_error != ESP_OK)
+            ESP_LOGW("display", "Partial failed (%s), attempted full recovery",
+                     esp_err_to_name(state.partial_error));
+        refresh_action_t action = state.action;
+        ESP_LOGI("display", "mode=%s partial_count=%u masked_words=%u dispatch_us=%" PRId64
+                 " panel_us=%" PRId64 " result=%s",
+                 action == REFRESH_FULL ? "full" : action == REFRESH_REGION ? "partial" : "skip",
+                 retained.count, action == REFRESH_REGION ? state.mask.words : 0,
                  start - job.accepted, esp_timer_get_time() - start, esp_err_to_name(err));
         xQueueSend(results, &err, portMAX_DELAY);
     }
@@ -52,6 +46,8 @@ esp_err_t display_manager_init(void)
         slots[i] = heap_caps_malloc(UI_NATIVE_PAGE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!slots[i]) return ESP_ERR_NO_MEM;
     }
+    state.previous = heap_caps_malloc(UI_NATIVE_PAGE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!state.previous) ESP_LOGW("display", "No history buffer, using full updates");
     jobs = xQueueCreate(1, sizeof(job_t));
     results = xQueueCreate(1, sizeof(esp_err_t));
     if (!jobs || !results) return ESP_ERR_NO_MEM;
@@ -65,7 +61,12 @@ uint8_t *display_manager_slot(unsigned index)
 
 void display_manager_submit(unsigned index, int64_t accepted_us)
 {
-    job_t job = {index, accepted_us};
+    display_manager_submit_view(index, accepted_us, DISPLAY_PAGE);
+}
+
+void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view)
+{
+    job_t job = {index, accepted_us, view};
     xQueueSend(jobs, &job, portMAX_DELAY);
 }
 

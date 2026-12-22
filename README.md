@@ -78,7 +78,15 @@ The reader finishes pending saves and unmounts the card before sleeping. If a sa
 
 SDSPI uses MISO 16, MOSI 15, SCLK 11 and CS 42. The firmware creates a `reader` directory on the card. The firmware saves the chapter and page-start text offset after each successful page presentation. It skips unchanged positions. Two checksummed records alternate per book. A separate pair of session records stores the selected path, reading or library view and settings. Recovery uses the newest valid record. Losing power during a write may restore the previous checkpoint. A missing or unreadable book falls back to the library. The key uses file path, size and modification time. Replacing or renaming a file may reset progress. Save failures are logged over serial.
 
-The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. Each physical refresh clears the screen before drawing.
+The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. Book page turns still use a full clear and redraw.
+
+### Regional refresh
+
+The library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
+
+In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default of 10 is a starting point for testing. Set it to 0 for full refreshes only. The counter survives deep sleep when the retained screen matches. A full refresh resets it.
+
+To check the panel with two books, alternate between their titles eleven times. Watch the title and footer for remnants and the unchanged instructions for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
 
 ## Verification
 

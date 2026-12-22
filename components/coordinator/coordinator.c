@@ -78,14 +78,19 @@ static void remember_view(void)
     checkpoint();
 }
 
-static bool message(const char *text, const char *footer, int64_t start)
+static bool show_message(const char *text, const char *footer, int64_t start, display_view_t view)
 {
     memset(cached, 0, sizeof(cached));
     layout_page(display_manager_slot(0), text, 0, footer);
-    display_manager_submit(0, start);
+    display_manager_submit_view(0, start, view);
     esp_err_t result = display_manager_wait();
     ESP_ERROR_CHECK_WITHOUT_ABORT(result);
     return result == ESP_OK;
+}
+
+static bool message(const char *text, const char *footer, int64_t start)
+{
+    return show_message(text, footer, start, DISPLAY_PAGE);
 }
 
 static void show_library(int64_t start)
@@ -100,7 +105,7 @@ static void show_library(int64_t start)
     snprintf(text, sizeof(text), "Library\n\n%s\n\nUp / Down to browse.\nPress to open. Back to rescan.\nHold 4s for Wi-Fi, 6s for settings.",
              library->path[selected] + strlen(BOOK_DIR));
     snprintf(footer, sizeof(footer), "Book %u of %u", selected + 1, library->count);
-    if (message(text, footer, start)) remember_view();
+    if (show_message(text, footer, start, DISPLAY_LIBRARY)) remember_view();
 }
 
 static unsigned neighbor(int delta)
@@ -179,7 +184,7 @@ static void show_settings(int64_t start)
              option == OPT_RESUME ? ">" : " ", session.resume_on_boot ? "On" : "Off",
              option == OPT_TIMEOUT ? ">" : " ", timeout,
              option == OPT_SLEEP ? ">" : " ", option == OPT_DONE ? ">" : " ");
-    message(text, pending_session || pending_progress ? "Save failed" : "Settings", start);
+    show_message(text, pending_session || pending_progress ? "Save failed" : "Settings", start, DISPLAY_SETTINGS);
 }
 
 static void close_settings(int64_t start)

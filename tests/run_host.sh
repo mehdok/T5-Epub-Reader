@@ -27,3 +27,8 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Icomponents/input/private_include -Icomponents/app_types/include \
     components/input/wheel.c tests/host/wheel_test.c -o "$tmp/wheel"
 "$tmp/wheel"
+compile -Itests/host -Icomponents/display_manager -Icomponents/display_manager/include \
+    -Icomponents/ui_module/include -Icomponents/battery_module/include \
+    -Icomponents/epd_driver/include -Icomponents/epd_driver/private_include \
+    tests/host/refresh_test.c components/display_manager/refresh.c -lz -o "$tmp/refresh"
+"$tmp/refresh"

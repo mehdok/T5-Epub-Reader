@@ -3,6 +3,7 @@
 /******************************************************************************/
 
 #include "epd_driver.h"
+#include "epd_mask.h"
 #include "ed047tc1.h"
 
 #include <freertos/FreeRTOS.h>
@@ -49,6 +50,7 @@
 typedef struct
 {
     const uint8_t *data_ptr;
+    const uint64_t *rows;
     esp_err_t result;
     SemaphoreHandle_t done_smphr;
     Rect_t area;
@@ -73,7 +75,7 @@ static void write_row(uint32_t output_time_dus);
 /**
  * @brief skip a display row
  */
-static void skip_row(uint8_t pipeline_finish_time);
+static void skip_row(uint32_t pipeline_finish_time);
 
 static void reset_lut(uint8_t *lut_mem, DrawMode_t mode);
 
@@ -223,6 +225,39 @@ esp_err_t epd_push_pixels(Rect_t area, int16_t time, int32_t color)
     return epd_end_frame();
 }
 
+
+static esp_err_t push_masked(const uint64_t *rows, uint8_t drive)
+{
+    // Match epd_clear_area's 50 us gate pulse, including the last active
+    // row latched by the first skip after each run.
+    const uint32_t time_dus = 500;
+    skipping = 0;
+    epd_start_frame();
+    for (unsigned y = 0; y < EPD_HEIGHT; ++y) {
+        if (!rows[y]) {
+            skip_row(time_dus);
+            continue;
+        }
+        uint8_t *output = epd_get_current_buffer();
+        memset(output, drive, EPD_LINE_BYTES);
+        mask_row((uint32_t *)output, rows[y]);
+        write_row(time_dus);
+    }
+    if (!skipping) skip_row(time_dus);
+    return epd_end_frame();
+}
+
+esp_err_t epd_clear_masked(const uint64_t *rows)
+{
+    if (!rows) return ESP_ERR_INVALID_ARG;
+    for (unsigned cycle = 0; cycle < 4; ++cycle) {
+        for (unsigned phase = 0; phase < 8; ++phase) {
+            esp_err_t err = push_masked(rows, phase < 4 ? DARK_BYTE : CLEAR_BYTE);
+            if (err != ESP_OK) return err;
+        }
+    }
+    return ESP_OK;
+}
 
 esp_err_t epd_clear_area(Rect_t area)
 {
@@ -824,7 +859,8 @@ void IRAM_ATTR epd_draw_frame_1bit(Rect_t area, uint8_t *ptr,
 }
 
 
-esp_err_t IRAM_ATTR epd_draw_image(Rect_t area, const uint8_t *data, DrawMode_t mode,
+static esp_err_t IRAM_ATTR draw_image(Rect_t area, const uint8_t *data, DrawMode_t mode,
+                                    const uint64_t *rows,
                                     edp_color_trans_done_cb_t on_color_trans_done)
 {
     const uint8_t frame_count = 15;
@@ -840,6 +876,7 @@ esp_err_t IRAM_ATTR epd_draw_image(Rect_t area, const uint8_t *data, DrawMode_t 
             OutputParams p1 = {
                 .area = area,
                 .data_ptr = data,
+                .rows = rows,
                 .frame = k,
                 .mode = mode,
                 .done_smphr = fetch_sem,
@@ -895,6 +932,19 @@ esp_err_t IRAM_ATTR epd_draw_image(Rect_t area, const uint8_t *data, DrawMode_t 
     return err;
 }
 
+esp_err_t epd_draw_image(Rect_t area, const uint8_t *data, DrawMode_t mode,
+                         edp_color_trans_done_cb_t done)
+{
+    return draw_image(area, data, mode, NULL, done);
+}
+
+esp_err_t epd_draw_masked(const uint8_t *pixels, const uint64_t *rows,
+                          edp_color_trans_done_cb_t done)
+{
+    if (!pixels || !rows) return ESP_ERR_INVALID_ARG;
+    return draw_image(epd_full_screen(), pixels, BLACK_ON_WHITE, rows, done);
+}
+
 /******************************************************************************/
 /***        local functions                                                 ***/
 /******************************************************************************/
@@ -911,7 +961,7 @@ static void write_row(uint32_t output_time_dus)
 }
 
 
-static void skip_row(uint8_t pipeline_finish_time)
+static void skip_row(uint32_t pipeline_finish_time)
 {
     // output previously loaded row, fill buffer with no-ops.
     if (skipping == 0)
@@ -1056,6 +1106,10 @@ static void IRAM_ATTR provide_out(void *arg)
             continue;
         }
 
+        if (params->rows && !params->rows[i]) {
+            ptr += EPD_WIDTH / 2;
+            continue;
+        }
         const uint8_t *lp;
         bool shifted = false;
         if (area.width == EPD_WIDTH && area.x == 0)
@@ -1124,10 +1178,11 @@ static void IRAM_ATTR feed_display(void *arg)
         break;
     }
 
+    skipping = 0;
     epd_start_frame();
     for (int32_t i = 0; i < EPD_HEIGHT; i++)
     {
-        if (i < area.y || i >= area.y + area.height)
+        if (i < area.y || i >= area.y + area.height || (params->rows && !params->rows[i]))
         {
             skip_row(contrast_lut[params->frame]);
             continue;
@@ -1136,12 +1191,15 @@ static void IRAM_ATTR feed_display(void *arg)
         xQueueReceive(output_queue, output, portMAX_DELAY);
         calc_epd_input_4bpp((uint32_t *)output, epd_get_current_buffer(),
                             params->frame, conversion_lut);
+        if (params->rows)
+            mask_row((uint32_t *)epd_get_current_buffer(), params->rows[i]);
         write_row(contrast_lut[params->frame]);
     }
     if (!skipping)
     {
         // Since we "pipeline" row output, we still have to latch out the last row.
-        write_row(contrast_lut[params->frame]);
+        if (params->rows) skip_row(contrast_lut[params->frame]);
+        else write_row(contrast_lut[params->frame]);
     }
     params->result = epd_end_frame();
 

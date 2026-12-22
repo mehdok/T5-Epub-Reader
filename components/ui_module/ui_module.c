@@ -37,6 +37,11 @@ esp_err_t ui_module_init(void)
 
 esp_err_t ui_module_present(const uint8_t *pixels)
 {
+    return ui_module_present_masked(pixels, NULL);
+}
+
+esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows)
+{
     if (pixels == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -50,10 +55,11 @@ esp_err_t ui_module_present(const uint8_t *pixels)
     const int64_t started_us = esp_timer_get_time();
     epd_poweron();
     const int64_t powered_on_us = esp_timer_get_time();
-    esp_err_t err = epd_clear();
+    esp_err_t err = rows ? epd_clear_masked(rows) : epd_clear();
     const int64_t cleared_us = esp_timer_get_time();
     if (err == ESP_OK) {
-        err = epd_draw_grayscale_image(epd_full_screen(), pixels, record_transfer_done);
+        err = rows ? epd_draw_masked(pixels, rows, record_transfer_done)
+                   : epd_draw_grayscale_image(epd_full_screen(), pixels, record_transfer_done);
     }
     const int64_t draw_returned_us = esp_timer_get_time();
     epd_poweroff();
