@@ -13,7 +13,14 @@ static inline unsigned menu_limit(const reader_session_t *s, unsigned build_limi
     return s->partial_limit ? s->partial_limit : build_limit;
 }
 
-static inline void menu_move(settings_menu_t *menu, int direction, bool enabled, unsigned limit)
+static inline unsigned page_limit(const reader_session_t *s, unsigned build_limit)
+{
+    if (!build_limit || s->page_refresh == PAGE_FULL) return 0;
+    return s->page_limit;
+}
+
+static inline void menu_move(settings_menu_t *menu, int direction, const reader_session_t *s,
+                             unsigned build_limit)
 {
     if (menu->confirming) {
         menu->start_selected = !menu->start_selected;
@@ -21,7 +28,9 @@ static inline void menu_move(settings_menu_t *menu, int direction, bool enabled,
     }
     do {
         menu->option = (menu->option + OPTION_COUNT + direction) % OPTION_COUNT;
-    } while ((menu->option == OPT_INTERVAL && !limit) || (menu->option == OPT_MODE && !enabled));
+    } while ((menu->option == OPT_INTERVAL && !menu_limit(s, build_limit)) ||
+             (menu->option == OPT_PAGE_INTERVAL && !page_limit(s, build_limit)) ||
+             (!build_limit && (menu->option == OPT_MODE || menu->option == OPT_PAGE_MODE)));
 }
 
 // Back always cancels. A separate select on Start is required to drive the panel.
@@ -39,6 +48,14 @@ static inline void menu_change(reader_session_t *s, unsigned option, unsigned bu
     case OPT_RESUME:
         s->resume_on_boot = !s->resume_on_boot;
         break;
+    case OPT_PAGE_MODE:
+        if (build_limit) s->page_refresh = (s->page_refresh + 1) % (PAGE_FAST + 1);
+        break;
+    case OPT_PAGE_INTERVAL: {
+        unsigned n = page_limit(s, build_limit);
+        if (n) s->page_limit = n == 10 ? 20 : n == 20 ? 1 : n == 1 ? 3 : n == 3 ? 5 : 10;
+        break;
+    }
     case OPT_MODE:
         if (build_limit) {
             static const unsigned next_mode[] = {

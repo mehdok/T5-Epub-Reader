@@ -105,7 +105,7 @@ static FILE *session_slot(unsigned slot, const char *mode)
     return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
 }
 
-enum { SESSION_VERSION = 3, DEFAULT_SLEEP_SECONDS = 10 };
+enum { SESSION_VERSION = 4, DEFAULT_SLEEP_SECONDS = 10 };
 
 static bool read_session(FILE *file, session_record_t *r)
 {
@@ -113,23 +113,29 @@ static bool read_session(FILE *file, session_record_t *r)
     const size_t prefix = offsetof(session_record_t, session.menu_refresh);
     if (fread(r, 1, prefix, file) != prefix || !r->version || r->version > SESSION_VERSION)
         return false;
-    size_t size = r->version == SESSION_VERSION ? offsetof(session_record_t, crc) : prefix;
+    // Version 3 added menu preferences. Its CRC precedes the new page fields.
+    size_t size = r->version <= 2 ? prefix : r->version == 3 ?
+                  offsetof(session_record_t, session.page_refresh) : offsetof(session_record_t, crc);
     uint8_t *bytes = (uint8_t *)r;
     if (fread(bytes + prefix, 1, size - prefix, file) != size - prefix ||
         fread(&r->crc, sizeof(r->crc), 1, file) != 1 ||
         r->crc != esp_rom_crc32_le(0, bytes, size)) return false;
+    if (r->version < 4) r->session.page_limit = 10;
     const reader_session_t *s = &r->session;
     return !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
            s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FAST &&
            (s->partial_limit == 0 || s->partial_limit == 1 || s->partial_limit == 3 ||
-            s->partial_limit == 5 || s->partial_limit == 10);
+            s->partial_limit == 5 || s->partial_limit == 10) &&
+           s->page_refresh <= PAGE_FAST &&
+           (s->page_limit == 1 || s->page_limit == 3 || s->page_limit == 5 ||
+            s->page_limit == 10 || s->page_limit == 20);
 }
 
 static session_record_t latest_session(void)
 {
     session_record_t best = {
         .version = SESSION_VERSION,
-        .session = {.resume_on_boot = 1, .sleep_seconds = DEFAULT_SLEEP_SECONDS},
+        .session = {.resume_on_boot = 1, .sleep_seconds = DEFAULT_SLEEP_SECONDS, .page_limit = 10},
     };
     for (unsigned slot = 0; slot < 2; ++slot) {
         FILE *file = session_slot(slot, "rb");

@@ -427,10 +427,10 @@ void layout_library(uint8_t *p, const library_layout_t *v)
 static void settings_row(uint8_t *p, int y, const char *name, const char *value, bool selected)
 {
     line_t right = measure_line(value, TEXT_WIDTH);
-    draw_line(p, right, 492 - right.width, y + 39);
-    draw_line(p, measure_line(name, 432 - right.width), 48, y + 39);
-    if (selected) highlight(p, MARGIN, y, TEXT_WIDTH, 58);
-    ink(p, MARGIN, y + 58, TEXT_WIDTH, 1);
+    draw_line(p, right, 492 - right.width, y + 34);
+    draw_line(p, measure_line(name, 432 - right.width), 48, y + 34);
+    if (selected) highlight(p, MARGIN, y, TEXT_WIDTH, 48);
+    ink(p, MARGIN, y + 48, TEXT_WIDTH, 1);
 }
 
 static void settings_text(uint8_t *p, const char *text, int y, int bottom)
@@ -446,7 +446,8 @@ static void settings_text(uint8_t *p, const char *text, int y, int bottom)
 void layout_settings(uint8_t *p, const settings_layout_t *view)
 {
     static const char *const labels[] = {
-        "Resume on boot", "Menu refresh", "Full refresh after", "Refresh now",
+        "Resume on boot", "Page refresh", "Full refresh after",
+        "Menu refresh", "Full refresh after", "Refresh now",
         "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
@@ -466,10 +467,10 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                                 i == OPT_TIMEOUT ? "POWER" : NULL;
             if (group) {
                 draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 40);
-                y += 54;
+                y += 48;
             }
             settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
-            y += 60;
+            y += 50;
         }
         settings_text(p, view->help, 796, 878);
     }

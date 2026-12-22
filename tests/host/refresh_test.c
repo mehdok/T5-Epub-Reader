@@ -142,6 +142,47 @@ static void show(display_view_t view, unsigned limit, refresh_action_t expected)
     if (expected == REFRESH_SKIP) assert(before == full_calls + partial_calls);
 }
 
+static void test_book(void)
+{
+    state = (refresh_state_t){.previous = history};
+    record = (refresh_record_t){.count = 7};
+    display_options_t options = {.mode = PARTIAL_FAST, .limit = 2};
+    layout_page(page, "Book text", 0, "Page 1");
+    layout_monochrome(page);
+    show(DISPLAY_BOOK, 0, REFRESH_FULL);
+    memset(page, 0, sizeof(page));
+    layout_battery(page, 0);
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FAST && record.page_count == 1 && record.count == 7);
+    memset(history, 0xff, sizeof(history));
+    state = (refresh_state_t){.previous = history, .waking = true};
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_SKIP && record.page_count == 1);
+    page[0] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FAST && record.page_count == 2);
+    page[0] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL && !record.page_count);
+    memset(page, 0x55, sizeof(page));
+    layout_battery(page, 0);
+    options.mode = PARTIAL_REDUCED;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_REGION && last_cycles == 1 && record.page_count == 1);
+    options.action = DISPLAY_FORCE;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL && !record.page_count && record.count == 7);
+    options.action = DISPLAY_AUTO;
+    fail_partial = true;
+    page[0] ^= 1;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL && state.partial_error == ESP_FAIL);
+    fail_partial = false;
+    page[0] ^= 1;
+    show(DISPLAY_BOOK, 0, REFRESH_FULL);
+    puts("Book refresh modes, wake, cleanup and transfer recovery passed");
+}
+
 int main(void)
 {
     library_layout_t view = {.total = 2, .names = {"Book_A.EPUB", "Book B.epub"}, .chapters = {1}};
@@ -251,6 +292,7 @@ int main(void)
                 "Title.epub", "Title 2.epub", "Title 3.epub"}};
     layout_library(page, &view);
     test_fast();
+    test_book();
     puts("Library navigation and rendering passed");
     puts("Regional refresh, battery, wake, cleanup and recovery passed");
 }

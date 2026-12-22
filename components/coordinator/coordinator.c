@@ -141,6 +141,14 @@ static unsigned neighbor(int delta)
     return (current + 3 + delta) % 3;
 }
 
+static void cache_page(unsigned slot, int relative, bool monochrome)
+{
+    uint8_t *pixels = display_manager_slot(slot);
+    app_reader_render(pixels, relative);
+    if (monochrome) layout_monochrome(pixels);
+    cached[slot] = true;
+}
+
 static void present_page(int direction, int64_t start)
 {
     if (!direction || app_reader_position().chapter != shown.chapter) {
@@ -149,15 +157,17 @@ static void present_page(int direction, int64_t start)
         current = neighbor(direction);
         cached[neighbor(direction)] = false;
     }
-    if (!cached[current]) app_reader_render(display_manager_slot(current), 0);
-    cached[current] = true;
-    display_manager_submit(current, start);
+    unsigned limit = page_limit(&session, CONFIG_READER_PARTIAL_LIMIT);
+    bool fast = limit && session.page_refresh == PAGE_FAST;
+    if (!cached[current]) cache_page(current, 0, fast);
+    display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
+        .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
+    });
     // Only the two other slots can be written while the panel owns current.
     for (int delta = 1; delta >= -1; delta -= 2) {
         unsigned slot = neighbor(delta);
         if (!cached[slot] && app_reader_has_page(delta)) {
-            app_reader_render(display_manager_slot(slot), delta);
-            cached[slot] = true;
+            cache_page(slot, delta, fast);
         }
     }
     esp_err_t err = display_manager_wait();
@@ -209,10 +219,13 @@ static void scan(int64_t start, bool boot)
 
 static esp_err_t render_settings(int64_t start, display_action_t action, const char *notice)
 {
+    static const char *const page_modes[] = {"Full", "Reduced flash", "Fast"};
     static const char *const modes[] = {"Standard", "Reduced flash", "Full", "Fast"};
     static const char *const help[] = {
         "Open the last book on startup. Each book keeps its place.",
-        "Standard uses four local cleaning cycles. Book pages refresh fully.",
+        "Full clears and redraws every page in grayscale.",
+        "After this many partial turns the next page gets a full refresh.",
+        "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
         "Clear the entire screen once and redraw Settings.",
         "For persistent shadows. Review the steps before starting.",
@@ -222,6 +235,9 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     };
     display_options_t options = display_options(action);
     char timeout[24] = "Off", interval[24] = "Always";
+    unsigned pages = page_limit(&session, CONFIG_READER_PARTIAL_LIMIT);
+    char page_interval[24] = "Always";
+    if (pages) snprintf(page_interval, sizeof(page_interval), "%u page%s", pages, pages == 1 ? "" : "s");
     unsigned seconds = session.sleep_seconds;
     if (seconds && seconds % 60 == 0) snprintf(timeout, sizeof(timeout), "%u min", seconds / 60);
     else if (seconds) snprintf(timeout, sizeof(timeout), "%u sec", seconds);
@@ -231,12 +247,18 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         .focus = controls.option,
         .values = {
             [OPT_RESUME] = session.resume_on_boot ? "On" : "Off",
+            [OPT_PAGE_MODE] = pages ? page_modes[session.page_refresh] : "Full",
+            [OPT_PAGE_INTERVAL] = page_interval,
             [OPT_MODE] = options.limit ? modes[session.menu_refresh] : "Full",
             [OPT_INTERVAL] = interval, [OPT_TIMEOUT] = timeout,
         },
         .confirming = controls.confirming, .start_selected = controls.start_selected,
         .help = help[controls.option],
     };
+    if (controls.option == OPT_PAGE_MODE && pages)
+        view.help = session.page_refresh == PAGE_FAST ?
+            "Experimental black and white pages. Hold 4 sec to refresh." :
+            "Grayscale with one local cleaning cycle. Hold 4 sec to refresh.";
     if (controls.option == OPT_MODE && session.menu_refresh == MENU_REDUCED)
         view.help = "One local cleaning cycle. Less flashing may leave shadows.";
     if (controls.option == OPT_MODE && session.menu_refresh == MENU_FAST)
@@ -308,8 +330,7 @@ static void handle_settings(app_event_t e)
 {
     display_action_t action = DISPLAY_AUTO;
     if (e.key == KEY_NEXT || e.key == KEY_PREV) {
-        menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, CONFIG_READER_PARTIAL_LIMIT != 0,
-                  menu_limit(&session, CONFIG_READER_PARTIAL_LIMIT));
+        menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
     } else if (controls.confirming) {
         if (menu_confirm(&controls, e.key == KEY_SELECT)) action = DISPLAY_CLEAN;
     } else if (e.key != KEY_SELECT || controls.option == OPT_DONE) {
@@ -383,7 +404,14 @@ static void handle(app_event_t e)
     }
     int delta = e.key == KEY_PREV ? -1 : 1;
     if (reading) {
-        if (e.key == KEY_SELECT || e.key == KEY_BACK || e.key == KEY_WEB) {
+        if (e.key == KEY_WEB) {
+            // The library's Wi-Fi gesture doubles as a manual cleaning shortcut in a book.
+            display_manager_submit_view(current, e.accepted_us, DISPLAY_BOOK,
+                                        (display_options_t){.action = DISPLAY_FORCE});
+            ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
+            return;
+        }
+        if (e.key == KEY_SELECT || e.key == KEY_BACK) {
             checkpoint();
             show_library(e.accepted_us);
             return;

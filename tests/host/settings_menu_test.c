@@ -8,12 +8,29 @@ static uint8_t page[LAYOUT_PAGE_BYTES], other[LAYOUT_PAGE_BYTES];
 
 int main(void)
 {
-    reader_session_t session = {.sleep_seconds = 10, .resume_on_boot = 1};
+    reader_session_t session = {.page_limit = 10, .sleep_seconds = 10, .resume_on_boot = 1};
     settings_menu_t m = {0};
-    menu_move(&m, -1, true, 10);
+    menu_move(&m, -1, &session, 10);
     assert(m.option == OPT_DONE);
-    menu_move(&m, 1, true, 10);
+    menu_move(&m, 1, &session, 10);
     assert(m.option == OPT_RESUME);
+    menu_move(&m, 1, &session, 10);
+    assert(m.option == OPT_PAGE_MODE && !page_limit(&session, 10));
+    menu_move(&m, 1, &session, 10);
+    assert(m.option == OPT_MODE);
+    menu_change(&session, OPT_PAGE_MODE, 10);
+    assert(session.page_refresh == PAGE_REDUCED && page_limit(&session, 10) == 10);
+    menu_move(&m, -1, &session, 10);
+    assert(m.option == OPT_PAGE_INTERVAL);
+    menu_change(&session, OPT_PAGE_MODE, 10);
+    assert(session.page_refresh == PAGE_FAST && !page_limit(&session, 0));
+    const unsigned pages[] = {20, 1, 3, 5, 10};
+    for (unsigned i = 0; i < 5; ++i) {
+        menu_change(&session, OPT_PAGE_INTERVAL, 10);
+        assert(page_limit(&session, 10) == pages[i] && menu_limit(&session, 10) == 10);
+    }
+    menu_change(&session, OPT_PAGE_MODE, 10);
+    assert(session.page_refresh == PAGE_FULL);
     menu_change(&session, OPT_RESUME, 10);
     assert(!session.resume_on_boot);
     menu_change(&session, OPT_TIMEOUT, 10);
@@ -32,9 +49,9 @@ int main(void)
     assert(MENU_FULL == 2);
     assert(session.menu_refresh == MENU_FULL && !menu_limit(&session, 10));
     m.option = OPT_MODE;
-    menu_move(&m, 1, true, 0);
+    menu_move(&m, 1, &session, 10);
     assert(m.option == OPT_REFRESH);
-    menu_move(&m, -1, false, 0);
+    menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_RESUME);
     menu_change(&session, OPT_MODE, 10);
     assert(session.menu_refresh == MENU_STANDARD && !menu_limit(&session, 0));
@@ -43,15 +60,16 @@ int main(void)
     assert(!menu_confirm(&m, true) && m.confirming && !m.start_selected);
     assert(!menu_confirm(&m, true) && !m.confirming);
     assert(!menu_confirm(&m, true));
-    menu_move(&m, 1, true, 10);
+    menu_move(&m, 1, &session, 10);
     assert(m.start_selected && !menu_confirm(&m, false) && !m.confirming);
     assert(!menu_confirm(&m, true));
-    menu_move(&m, -1, true, 10);
+    menu_move(&m, -1, &session, 10);
     assert(menu_confirm(&m, true) && !m.confirming && !m.start_selected);
     assert(!menu_confirm(&m, true)); // A second press cannot repeat the action.
 
     settings_layout_t v = {.focus = OPT_MODE, .help = "Test",
-        .values = {[OPT_MODE]="Reduced flash", [OPT_RESUME]="On",
+        .values = {[OPT_PAGE_MODE]="Fast", [OPT_PAGE_INTERVAL]="10 pages",
+                   [OPT_MODE]="Reduced flash", [OPT_RESUME]="On",
                    [OPT_INTERVAL]="10 updates", [OPT_TIMEOUT]="10 sec"}};
     layout_settings(page, &v);
     v.focus = OPT_INTERVAL;

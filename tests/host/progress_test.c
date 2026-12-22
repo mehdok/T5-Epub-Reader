@@ -87,12 +87,14 @@ int main(void)
     assert(boot.sleep_seconds == 10 && !strcmp(boot.path, "other.epub"));
     assert(settings_load(boot.path).offset == 101);
     assert(!boot.menu_refresh && !boot.partial_limit);
+    assert(boot.page_refresh == PAGE_FULL && boot.page_limit == 10);
     old.version = 2;
     old.crc = esp_rom_crc32_le(0, (const uint8_t *)&old, offsetof(legacy_record_t, crc));
     legacy = fopen("reader/session.rd1", "wb");
     assert(legacy && fwrite(&old, sizeof(old), 1, legacy) == 1 && !fclose(legacy));
     boot = settings_load_session();
     assert(boot.sleep_seconds == 120 && boot.reading && !strcmp(boot.path, "other.epub"));
+    assert(boot.page_refresh == PAGE_FULL && boot.page_limit == 10);
     boot.menu_refresh = MENU_REDUCED;
     boot.partial_limit = 5;
     assert(settings_save_session(&boot) == ESP_OK);
@@ -110,5 +112,23 @@ int main(void)
     assert(settings_save_session(&boot) == ESP_OK && settings_load_session().menu_refresh == MENU_FULL);
     boot.menu_refresh = MENU_FAST;
     assert(settings_save_session(&boot) == ESP_OK && settings_load_session().menu_refresh == MENU_FAST);
+    typedef struct {
+        uint32_t version, sequence;
+        char path[280];
+        uint32_t reading, resume_on_boot, sleep_seconds, menu_refresh, partial_limit, crc;
+    } v3_record_t;
+    v3_record_t v3 = {3, 101, "other.epub", 1, 1, 30, MENU_FAST, 5, 0};
+    v3.crc = esp_rom_crc32_le(0, (const uint8_t *)&v3, offsetof(v3_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&v3, sizeof(v3), 1, legacy) == 1 && !fclose(legacy));
+    boot = settings_load_session();
+    assert(boot.reading && boot.sleep_seconds == 30 && settings_load(boot.path).offset == 101);
+    assert(boot.menu_refresh == MENU_FAST && boot.partial_limit == 5);
+    assert(boot.page_refresh == PAGE_FULL && boot.page_limit == 10);
+    boot.page_refresh = PAGE_FAST;
+    boot.page_limit = 20;
+    assert(settings_save_session(&boot) == ESP_OK);
+    boot = settings_load_session();
+    assert(boot.page_refresh == PAGE_FAST && boot.page_limit == 20 && boot.partial_limit == 5);
     puts("Session migration, display preferences and failed save retry passed");
 }

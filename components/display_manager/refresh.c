@@ -9,7 +9,7 @@ enum { WORDS_PER_ROW = UI_NATIVE_WIDTH / 16, BYTES_PER_WORD = 8 };
 _Static_assert(UI_NATIVE_WIDTH % 16 == 0 && WORDS_PER_ROW <= 64, "Invalid scan width");
 
 static refresh_action_t refresh_plan(refresh_mask_t *mask, const uint8_t *previous,
-                              const uint8_t *next, bool allow_partial,
+                              const uint8_t *next, bool allow_partial, bool book,
                               unsigned count, unsigned limit)
 {
     mask->words = 0;
@@ -33,8 +33,9 @@ static refresh_action_t refresh_plan(refresh_mask_t *mask, const uint8_t *previo
         next += UI_NATIVE_ROW_BYTES;
     }
     if (!mask->words) return REFRESH_SKIP;
-    // Large changes benefit little from masking. Use a cleaning cycle instead.
-    return mask->words * 2 > WORDS_PER_ROW * UI_NATIVE_HEIGHT ? REFRESH_FULL : REFRESH_REGION;
+    // Dense text can touch nearly every word on a normal page turn.
+    if (!book && mask->words * 2 > WORDS_PER_ROW * UI_NATIVE_HEIGHT) return REFRESH_FULL;
+    return REFRESH_REGION;
 }
 
 esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
@@ -55,12 +56,14 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     bool reuse = state->waking && record->valid && crc == record->crc && view == record->view;
     state->waking = false;
     int mv = reuse ? record->mv : battery_module_read_mv();
-    void (*battery)(uint8_t *, int) = view == DISPLAY_PAGE ? layout_battery : layout_library_battery;
+    bool book = view == DISPLAY_BOOK;
+    unsigned *count = book ? &record->page_count : &record->count;
+    void (*battery)(uint8_t *, int) = (book || view == DISPLAY_PAGE) ? layout_battery : layout_library_battery;
     battery(page, mv);
     bool regional = view != DISPLAY_PAGE && view == record->view;
     state->action = reuse ? REFRESH_SKIP :
         refresh_plan(&state->mask, state->known ? state->previous : NULL, page,
-                     regional, record->count, options.limit);
+                     regional, book, *count, options.limit);
     esp_err_t err = ESP_OK;
     if (state->action != REFRESH_SKIP) {
         record->valid = false;
@@ -85,8 +88,8 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     if (err == ESP_OK) {
         if (state->known && (reuse || state->action != REFRESH_SKIP))
             memcpy(state->previous, page, UI_NATIVE_PAGE_BYTES);
-        if (state->action == REFRESH_FULL) record->count = 0;
-        if (state->action == REFRESH_REGION || state->action == REFRESH_FAST) ++record->count;
+        if (state->action == REFRESH_FULL) *count = 0;
+        if (state->action == REFRESH_REGION || state->action == REFRESH_FAST) ++*count;
         record->crc = crc;
         record->mv = mv;
         record->view = view;

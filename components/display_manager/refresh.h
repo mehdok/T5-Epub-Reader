@@ -15,7 +15,8 @@ typedef enum { REFRESH_SKIP, REFRESH_REGION, REFRESH_FAST, REFRESH_FULL } refres
 typedef struct {
     uint32_t crc;
     int mv;
-    unsigned count;
+    unsigned count; // Library and settings
+    unsigned page_count;
     display_view_t view;
     bool valid;
 } refresh_record_t;

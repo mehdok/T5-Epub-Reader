@@ -9,6 +9,8 @@ esp_err_t settings_save(const char *path, location_t location);
 // IDs are stored on microSD. Keep Full at 2 regardless of menu order.
 enum { MENU_STANDARD = 0, MENU_REDUCED = 1, MENU_FULL = 2, MENU_FAST = 3 };
 
+enum { PAGE_FULL, PAGE_REDUCED, PAGE_FAST };
+
 typedef struct {
     char path[280];
     uint32_t reading;
@@ -16,6 +18,8 @@ typedef struct {
     uint32_t sleep_seconds;
     uint32_t menu_refresh;
     uint32_t partial_limit; // Zero inherits the build default.
+    uint32_t page_refresh;
+    uint32_t page_limit;
 } reader_session_t;
 
 reader_session_t settings_load_session(void);
