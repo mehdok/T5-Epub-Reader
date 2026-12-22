@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading menu · T5 design study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#202b27;background:#e8e9e3;font:16px/1.48 system-ui,sans-serif}
+main{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:clamp(35px,8vw,130px);padding:24px}
+#panel{width:min(540px,50vh,47vw);container-type:inline-size;box-shadow:0 12px 40px #19322524}
+#screen{background:white;color:black;aspect-ratio:9/16;padding:5.7cqw 6.3cqw 3.8cqw;display:flex;flex-direction:column;font:5.25cqw/1.23 Georgia,serif}
+h1,h2,p{margin:0}
+header,footer,.row,.pair{display:flex;justify-content:space-between;align-items:center;gap:2cqw}
+header{border-bottom:.65cqw solid;padding-bottom:3cqw}
+h1{font:normal 9.7cqw/1.05 Georgia,serif;letter-spacing:-.3cqw}
+svg{width:8.2cqw;height:4.5cqw}
+h2{font:normal 7.3cqw/1.1 Georgia,serif;letter-spacing:-.16cqw;margin:5.7cqw 0 2cqw}
+.minor{font-size:4.75cqw}
+button,select{font:inherit;color:inherit;background:transparent;cursor:pointer}
+button{border:none;padding:0}
+button:focus-visible,select:focus-visible{outline:3px solid #ba652e;outline-offset:2px}
+.row{width:100%;height:13.6cqw;border-bottom:.22cqw solid black;padding:0 2.5cqw;text-align:left;font-size:5.7cqw}
+.rows{border-top:.25cqw solid;margin-top:6cqw}
+.row.active{background:black;color:white}
+.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.toc{margin-top:3cqw}
+.toc .row{height:11.2cqw;padding:0 1.5cqw;gap:1.6cqw;font-size:5.1cqw}
+.mark{width:2.1cqw;height:2.1cqw;border-radius:100%}
+.here{background:currentColor}
+.num{width:5.8cqw;text-align:right;font-size:4.4cqw;font-variant-numeric:tabular-nums}
+.sub{padding-left:3cqw}
+.strip{margin-top:3.7cqw}
+.detail{margin-top:3.5cqw;font-size:4.85cqw;line-height:1.25;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+footer{margin-top:auto;border-top:.4cqw solid;padding-top:2.5cqw;font-size:4.6cqw}
+.passage{font-size:5.2cqw;line-height:1.37;margin:4cqw 0}
+.passage p+p{text-indent:6cqw}
+aside{width:min(330px,38vw)}
+small{font-size:11px;letter-spacing:.18em;font-weight:700}
+h3{font:normal 38px/1.1 Georgia,serif;margin:12px 0}
+aside p{color:#48564f;margin:12px 0}
+nav,.tabs{display:flex;gap:7px;margin:12px 0}
+nav button,.tabs button,select{border:1px solid #aeb8af;background:#ffffffa8;padding:11px 6px;border-radius:6px;flex:1;font-size:14px}
+nav button:nth-child(2),.tabs button[aria-pressed=true]{background:#193f33;color:white;border-color:#193f33}
+.tabs button{background:transparent}
+select{display:block;width:100%;padding:10px;margin-top:5px}
+label,.keys{font-size:13px}
+#status{min-height:4.7em;padding:12px 0;border-top:1px solid #bec6bf}
+a{color:inherit}
+@media(max-width:740px){main{flex-direction:column;justify-content:flex-start;gap:16px;padding:12px}#panel{width:min(96vw,38vh)}aside{width:min(96vw,400px)}aside small,h3,.intro,.keys{display:none}nav,.tabs{margin:6px 0}#status{min-height:0;margin:6px 0;padding:6px 0}}
+body.capture main{padding:0;display:block}body.capture aside{display:none}body.capture #panel{width:540px;box-shadow:none}
+</style>
+<main>
+<section id="panel" aria-label="540 by 960 portrait display"><div id="screen"></div></section>
+<aside>
+<small>LILYGO T5 &nbsp; / &nbsp; DESIGN STUDY</small>
+<h3>Reading controls</h3>
+<p class="intro">Try the wheel on a sample book. The dot marks your place. The black bar follows the wheel.</p>
+<div class="tabs" aria-label="Preview screens">
+<button data-screen="read">Page</button><button data-screen="menu">Menu</button><button data-screen="toc">Contents</button>
+</div>
+<nav aria-label="Wheel simulator">
+<button id="up">↑ Up</button><button id="press">Press</button><button id="down">↓ Down</button><button id="back">Back</button>
+</nav>
+<p class="keys">Use ↑ ↓ and Enter. Esc simulates a one-second hold. Click a row to select it directly.</p>
+<p id="status" role="status"></p>
+<label>Sample book
+<select id="scenario">
+<option value="nav">Named chapters and subsections</option>
+<option value="plain">Missing table of contents</option>
+<option value="broken">Broken chapter link</option>
+<option value="none">No usable navigation</option>
+</select></label>
+<p class="keys">This offline mockup uses sample text and simulated destinations. <a href="reading-ux.md">Read the design plan</a></p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const titles=['The crossing','A light in the harbour','Landfall','The old signal house','The night watch','A letter from the other side of the island','Daybreak','Soundings','The diver','Under the ice','The northern passage','A change of wind','The last boat','Home waters','The voyage back','Epilogue'];
+const prose=[
+'The tide had turned while Nell was asleep. Through the open window she could hear the quiet knock of the boats against the quay.',
+'Down on the steps a man in a blue coat was holding a lantern. He raised it once, slowly, and the light on the headland went out.',
+'She reached for the chart. There, just beyond the line of rocks, someone had drawn a small circle in red ink.',
+'By the time she reached the water the ferry was already moving away. A gull followed in its wake, silent in the grey morning.'];
+const battery='<svg viewBox="0 0 44 24" aria-label="Battery"><path d="M1 2H39V22H1ZM41 8V16" stroke="black" stroke-width="2" fill="none"/><path d="M6 12H12M15 12H21M24 12H30" stroke="black" stroke-width="12"/></svg>';
+const menu=['Continue reading','Table of contents','Typography','Refresh page','Settings','Back to library'];
+const params=new URLSearchParams(location.search);
+if(params.has('capture'))document.body.classList.add('capture');
+let view='menu', current=3, page=3, focus=0, start=0, note='', origin=0;
+const batch=7;
+const scenario=()=>$('scenario').value;
+const name=i=>scenario()==='plain'?'Section '+(i+1):titles[i];
+const sub=i=>scenario()!=='plain'&&[4,5,8,9].includes(i);
+const heading=title=>'<header><h1>'+title+'</h1>'+battery+'</header>';
+const footer=(a,b)=>'<footer><span>'+a+'</span><span>'+b+'</span></footer>';
+function choices(){
+ if(view==='menu')return menu.map((label,i)=>({label,id:i}));
+ if(view!=='toc')return [];
+ const rows=[];
+ if(scenario()!=='none'){
+  for(let i=start;i<Math.min(start+batch,titles.length);i++)rows.push({label:name(i),id:i});
+  if(start>0)rows.push({label:'Previous sections',id:'prev'});
+  if(start+batch<titles.length)rows.push({label:'Next sections',id:'next'});
+ }
+ rows.push({label:'Back to menu',id:'back'});
+ return rows;
+}
+function openView(next,index=0){
+ view=next;note='';focus=index;
+ if(view==='toc'){
+  start=Math.floor(current/batch)*batch;
+  focus=scenario()==='none'?0:current-start;
+ }
+ render();
+}
+function row(item,i){
+ const entry=view==='toc'&&typeof item.id==='number';
+ const prefix=entry?'<span class="mark '+(item.id===current?'here':'')+'"></span><span class="num">'+(item.id+1)+'</span>':'';
+ return '<button class="row '+(i===focus?'active':'')+'" data-index="'+i+'">'+prefix+'<span class="name '+(entry&&sub(item.id)?'sub':'')+'">'+item.label+'</span>'+(entry?'':'<span>›</span>')+'</button>';
+}
+function render(){
+ const rows=choices(), selected=rows[focus];
+ const context='<h2>The Sounding Line</h2><div class="pair minor"><span class="name">'+name(current)+'</span><span>Page '+page+'</span></div>';
+ let html='',status='';
+ if(view==='menu'){
+  html=heading('Reading')+context+'<div class="rows">'+rows.map(row).join('')+'</div>'+
+    '<p class="detail">'+['Return to the open page.','Choose a chapter or section.','Adjust the text for all books.','Clear shadows and redraw this page.','Change refresh, sleep and reading options.','Save your place and show the library.'][focus]+'</p>'+footer('Up / Down','Press to select');
+  status='Press to resume. Move down once for Contents or up once for the library.';
+ }else if(view==='toc'){
+  const none=scenario()==='none',plain=scenario()==='plain';
+  const label=none?'No navigation':(start+1)+'–'+Math.min(start+batch,titles.length)+' of '+titles.length;
+  const entry=typeof selected.id==='number';
+  html=heading('Contents')+'<div class="pair minor strip"><span>'+(plain?'Book sections':'The Sounding Line')+'</span><span>'+label+'</span></div>'+
+   (none?'<p class="passage">No sections are available. You can keep reading from your saved page.</p>':'')+
+   '<div class="rows toc">'+rows.map(row).join('')+'</div><p class="detail">'+(note||(entry?(selected.id===current?'Resume · ':'Open · ')+selected.label:selected.label))+'</p>'+footer(none?'':'● Your place','Press to select');
+  status=none?'Back returns to the reading menu.':scenario()==='broken'?'Try the next entry, The night watch. Its simulated link is broken.':plain?'Numbered sections follow the reading order.':'Move the highlight without changing your place. Press to jump or use Back to cancel.';
+ }else if(view==='read'){
+  html='<h2>'+name(current)+'</h2><div class="passage">'+prose.map((_,i)=>'<p>'+prose[(page-1+i+current)%prose.length]+'</p>').join('')+'</div>'+footer('Section '+(current+1)+' · Page '+page,battery);
+  status=note||'Up and Down turn pages. Press for the menu. Back goes directly to the library.';
+ }else{
+  html=heading(view==='library'?'Library':menu[origin])+context+'<p class="passage">'+(view==='library'?'Your place is saved.':'This shortcut opens the existing screen on the reader.')+'</p><div class="rows"><button class="row active" data-index="0">'+(view==='library'?'Reopen book':'Back to reading menu')+' ›</button></div>';
+  status='Destination placeholder. Press to return.';
+ }
+ $('screen').innerHTML=html;$('status').textContent=status;
+ document.querySelectorAll('[data-screen]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.screen===view)));
+}
+function move(d){
+ note='';
+ if(view==='read'){
+  const pos=Math.max(0,Math.min(titles.length*6-1,current*6+page-1+d));
+  current=Math.floor(pos/6);page=pos%6+1;
+ }else if(choices().length)focus=(focus+d+choices().length)%choices().length;
+ render();
+}
+function press(){
+ if(view==='read')return openView('menu');
+ if(view==='library')return openView('read');
+ if(view==='destination')return openView('menu',origin);
+ if(view==='menu'){
+  if(focus===1)return openView('toc');
+  if(focus===0||focus===3){
+   const refresh=focus===3;openView('read');
+   if(refresh){note='Simulated full redraw. Your reading position is unchanged.';render()}
+   return;
+  }
+  origin=focus;return openView(focus===5?'library':'destination');
+ }
+ const id=choices()[focus].id;
+ if(id==='back')return openView('menu',1);
+ if(id==='prev'||id==='next'){start+=id==='prev'?-batch:batch;focus=0;note='';return render()}
+ if(scenario()==='broken'&&id===4){note='Cannot open this section. Your place is saved.';return render()}
+ if(current!==id){current=id;page=1}
+ openView('read');
+}
+function back(){
+ if(view==='read')return openView('library');
+ if(view==='toc')return openView('menu',1);
+ if(view==='destination')return openView('menu',origin);
+ openView('read');
+}
+$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);$('press').onclick=press;$('back').onclick=back;
+$('screen').onclick=e=>{const b=e.target.closest('button');if(b){focus=Number(b.dataset.index);press()}};
+document.querySelectorAll('[data-screen]').forEach(b=>b.onclick=()=>openView(b.dataset.screen));
+$('scenario').onchange=()=>{current=3;page=3;$('scenario').blur();openView('toc')};
+document.onkeydown=e=>{
+ if(e.target.tagName==='SELECT'||e.metaKey||e.ctrlKey||e.altKey)return;
+ const action={ArrowUp:()=>move(-1),ArrowDown:()=>move(1),Enter:press,Escape:back}[e.key];
+ if(action){e.preventDefault();if(!e.repeat)action()}
+};
+openView(['read','toc'].includes(params.get('screen'))?params.get('screen'):'menu');
+</script>
+</html>

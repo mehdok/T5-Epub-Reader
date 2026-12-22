@@ -32,6 +32,9 @@
 
 - [ ] Review storage needs before adding a database. The reader currently uses FAT32 microSD for EPUBs, session settings and per-book checkpoints. Decide whether title and chapter lookup need a metadata cache.
 - [ ] Show EPUB metadata titles in the library. Fall back to cleaned filenames when titles are missing or invalid.
+- [x] Draft the [reading menu and contents design](docs/reading-ux.md) and [interactive preview](docs/reading-preview.html).
+- [ ] Review the centre tap, current-section behaviour and list navigation before firmware work.
+- [ ] Add the reading menu and return paths after design approval. Keep the reading position intact on cancel, failure and idle sleep.
 - [ ] Add a selectable table of contents using EPUB 3 navigation and EPUB 2 NCX. Support wheel selection, jumps to chapter anchors and a return to the book.
 - [x] Prototype Fast differential refresh for black-and-white library and settings changes.
 - [x] Add independent Full, Reduced flash and Fast page turns, a saved cleanup interval and a four-second manual redraw while reading.
