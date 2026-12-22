@@ -9,7 +9,7 @@ typedef struct {
     unsigned words;
 } refresh_mask_t;
 
-typedef enum { REFRESH_SKIP, REFRESH_REGION, REFRESH_FULL } refresh_action_t;
+typedef enum { REFRESH_SKIP, REFRESH_REGION, REFRESH_FAST, REFRESH_FULL } refresh_action_t;
 
 // Only this small record survives deep sleep.
 typedef struct {

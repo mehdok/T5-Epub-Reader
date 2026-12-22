@@ -46,7 +46,7 @@ a{color:inherit}
 const $=id=>document.getElementById(id);
 const preferences=[
  {section:'Reading',name:'Resume on boot',values:['On','Off'],help:'Open the last book on startup. Each book keeps its place either way.'},
- {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Full'],help:'Standard uses four local cleaning cycles. Book pages still refresh fully.'},
+ {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Fast','Full'],help:'Standard uses four local cleaning cycles. Book pages still refresh fully.'},
  {name:'Full refresh after',values:['10 updates','5 updates','3 updates','1 update'],help:'Clear the whole screen on the next change after this many partial updates.'},
  {name:'Refresh now',help:'Clear the whole screen once and redraw Settings.'},
  {name:'Deep clean',help:'For persistent shadows. Review the cleaning steps before starting.'},
@@ -58,7 +58,7 @@ const choices=preferences.map(()=>0);
 let selected=0,confirming=false;
 const actions=[{name:'Cancel'},{name:'Start deep clean'}];
 const list=()=>confirming?actions:preferences;
-const disabled=i=>!confirming && i===2 && choices[1]===2;
+const disabled=i=>!confirming && i===2 && choices[1]===3;
 function move(delta){
  const count=list().length;
  do{selected=(selected+count+delta)%count}while(disabled(selected));
@@ -73,7 +73,7 @@ function render(){
   html+='<button class="row '+(selected===i?'active':'')+'" data-index="'+i+'" '+(disabled(i)?'disabled':'')+'><span>'+row.name+'</span><span>'+value+'</span></button>';
  });
  let help=list()[selected].help;
- if(!confirming && selected===1)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Clear and redraw the whole screen for each menu change.'][choices[1]];
+ if(!confirming && selected===1)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Experimental black and white menus. Shadows may build up.','Clear and redraw the whole screen for each menu change.'][choices[1]];
  if(help)html+='<div id="help">'+help+'</div>';
  $('screen').innerHTML=html+'<footer>Up / Down &nbsp; · &nbsp; Press to '+(list()[selected].values?'change':'select')+'</footer>';
 }

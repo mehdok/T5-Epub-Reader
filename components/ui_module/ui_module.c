@@ -95,3 +95,9 @@ esp_err_t ui_module_deep_clean(void)
     ESP_LOGI(TAG, "Deep clean result=%s", esp_err_to_name(err));
     return err;
 }
+
+esp_err_t ui_module_present_fast(const uint8_t *previous, const uint8_t *pixels, const uint64_t *rows)
+{
+    if (!initialized) return ESP_ERR_INVALID_STATE;
+    return epd_direct_update(previous, pixels, rows);
+}

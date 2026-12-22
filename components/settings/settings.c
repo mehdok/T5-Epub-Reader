@@ -120,7 +120,7 @@ static bool read_session(FILE *file, session_record_t *r)
         r->crc != esp_rom_crc32_le(0, bytes, size)) return false;
     const reader_session_t *s = &r->session;
     return !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
-           s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FULL &&
+           s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FAST &&
            (s->partial_limit == 0 || s->partial_limit == 1 || s->partial_limit == 3 ||
             s->partial_limit == 5 || s->partial_limit == 10);
 }

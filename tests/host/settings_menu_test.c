@@ -27,6 +27,9 @@ int main(void)
     menu_change(&session, OPT_MODE, 10);
     assert(session.menu_refresh == MENU_REDUCED);
     menu_change(&session, OPT_MODE, 10);
+    assert(session.menu_refresh == MENU_FAST && menu_limit(&session, 10) == 10);
+    menu_change(&session, OPT_MODE, 10);
+    assert(MENU_FULL == 2);
     assert(session.menu_refresh == MENU_FULL && !menu_limit(&session, 10));
     m.option = OPT_MODE;
     menu_move(&m, 1, true, 0);

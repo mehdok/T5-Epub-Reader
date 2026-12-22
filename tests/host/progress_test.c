@@ -108,5 +108,7 @@ int main(void)
     assert(remove("reader") == 0 && rename("backup", "reader") == 0);
     assert(settings_load_session().menu_refresh == MENU_REDUCED);
     assert(settings_save_session(&boot) == ESP_OK && settings_load_session().menu_refresh == MENU_FULL);
+    boot.menu_refresh = MENU_FAST;
+    assert(settings_save_session(&boot) == ESP_OK && settings_load_session().menu_refresh == MENU_FAST);
     puts("Session migration, display preferences and failed save retry passed");
 }

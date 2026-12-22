@@ -12,9 +12,10 @@ esp_err_t display_manager_wait(void);
 // Use display_manager_submit for book pages and other full-screen views.
 typedef enum { DISPLAY_PAGE, DISPLAY_LIBRARY, DISPLAY_SETTINGS } display_view_t;
 typedef enum { DISPLAY_AUTO, DISPLAY_FORCE, DISPLAY_CLEAN } display_action_t;
+typedef enum { PARTIAL_STANDARD, PARTIAL_REDUCED, PARTIAL_FAST } partial_mode_t;
 typedef struct {
     unsigned limit;
-    bool reduced;
+    partial_mode_t mode;
     display_action_t action;
 } display_options_t;
 void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view,

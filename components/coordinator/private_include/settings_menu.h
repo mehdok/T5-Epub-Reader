@@ -40,7 +40,13 @@ static inline void menu_change(reader_session_t *s, unsigned option, unsigned bu
         s->resume_on_boot = !s->resume_on_boot;
         break;
     case OPT_MODE:
-        if (build_limit) s->menu_refresh = (s->menu_refresh + 1) % (MENU_FULL + 1);
+        if (build_limit) {
+            static const unsigned next_mode[] = {
+                [MENU_STANDARD] = MENU_REDUCED, [MENU_REDUCED] = MENU_FAST,
+                [MENU_FAST] = MENU_FULL, [MENU_FULL] = MENU_STANDARD,
+            };
+            s->menu_refresh = next_mode[s->menu_refresh];
+        }
         break;
     case OPT_INTERVAL: {
         unsigned n = menu_limit(s, build_limit);

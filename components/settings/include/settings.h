@@ -6,7 +6,8 @@ unsigned settings_saved_chapter(const char *path);
 location_t settings_load(const char *path);
 esp_err_t settings_save(const char *path, location_t location);
 
-enum { MENU_STANDARD, MENU_REDUCED, MENU_FULL };
+// IDs are stored on microSD. Keep Full at 2 regardless of menu order.
+enum { MENU_STANDARD = 0, MENU_REDUCED = 1, MENU_FULL = 2, MENU_FAST = 3 };
 
 typedef struct {
     char path[280];

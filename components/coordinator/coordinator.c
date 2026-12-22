@@ -90,9 +90,19 @@ static display_options_t display_options(display_action_t action)
 {
     return (display_options_t){
         .limit = menu_limit(&session, CONFIG_READER_PARTIAL_LIMIT),
-        .reduced = session.menu_refresh == MENU_REDUCED,
+        .mode = session.menu_refresh == MENU_FAST ? PARTIAL_FAST :
+                session.menu_refresh == MENU_REDUCED ? PARTIAL_REDUCED : PARTIAL_STANDARD,
         .action = action,
     };
+}
+
+// Only menu slot 0 is disposable. Leave cached reading pages in grayscale.
+static esp_err_t present_menu(display_view_t view, int64_t start, display_options_t options)
+{
+    if (options.limit && options.mode == PARTIAL_FAST)
+        layout_monochrome(display_manager_slot(0));
+    display_manager_submit_view(0, start, view, options);
+    return display_manager_wait();
 }
 
 static void message(const char *text, const char *footer, int64_t start)
@@ -121,8 +131,7 @@ static void show_library(int64_t start)
         view.chapters[row] = chapters[i];
     }
     layout_library(display_manager_slot(0), &view);
-    display_manager_submit_view(0, start, DISPLAY_LIBRARY, display_options(DISPLAY_AUTO));
-    esp_err_t result = display_manager_wait();
+    esp_err_t result = present_menu(DISPLAY_LIBRARY, start, display_options(DISPLAY_AUTO));
     ESP_ERROR_CHECK_WITHOUT_ABORT(result);
     if (result == ESP_OK) remember_view();
 }
@@ -200,7 +209,7 @@ static void scan(int64_t start, bool boot)
 
 static esp_err_t render_settings(int64_t start, display_action_t action, const char *notice)
 {
-    static const char *const modes[] = {"Standard", "Reduced flash", "Full"};
+    static const char *const modes[] = {"Standard", "Reduced flash", "Full", "Fast"};
     static const char *const help[] = {
         "Open the last book on startup. Each book keeps its place.",
         "Standard uses four local cleaning cycles. Book pages refresh fully.",
@@ -230,6 +239,8 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     };
     if (controls.option == OPT_MODE && session.menu_refresh == MENU_REDUCED)
         view.help = "One local cleaning cycle. Less flashing may leave shadows.";
+    if (controls.option == OPT_MODE && session.menu_refresh == MENU_FAST)
+        view.help = "Experimental black and white menus. Shadows may build up.";
     if (controls.option == OPT_MODE && !options.limit)
         view.help = "Clear the whole screen on every menu change.";
     if (pending_session || pending_progress)
@@ -237,8 +248,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     if (notice) view.help = notice;
     memset(cached, 0, sizeof(cached));
     layout_settings(display_manager_slot(0), &view);
-    display_manager_submit_view(0, start, DISPLAY_SETTINGS, options);
-    return display_manager_wait();
+    return present_menu(DISPLAY_SETTINGS, start, options);
 }
 
 static void show_settings(int64_t start, display_action_t action)

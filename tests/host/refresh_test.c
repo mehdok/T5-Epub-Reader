@@ -1,5 +1,6 @@
 #include "refresh.h"
 #include "epd_mask.h"
+#include "epd_direct.h"
 #include "layout_module.h"
 #include "library_nav.h"
 #include "settings_layout.h"
@@ -44,6 +45,89 @@ esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows, 
     }
     assert(!memcmp(physical, pixels, sizeof(physical)));
     return ESP_OK;
+}
+
+static uint8_t drive_bytes[DIRECT_BYTES];
+static unsigned fast_calls;
+
+esp_err_t ui_module_present_fast(const uint8_t *previous, const uint8_t *pixels, const uint64_t *rows)
+{
+    assert(!memcmp(previous, physical, sizeof(physical)));
+    memset(drive_bytes, 0xff, sizeof(drive_bytes));
+    if (!epd_direct_pack(drive_bytes, previous, pixels, rows)) return ESP_ERR_NOT_SUPPORTED;
+    ++fast_calls;
+    if (fail_partial) return ESP_FAIL;
+    // Simulate each drive code independently and check the whole physical image.
+    for (unsigned y = 0; y < EPD_HEIGHT; ++y) {
+        if (!rows[y]) continue;
+        for (unsigned x = 0; x < EPD_WIDTH; ++x) {
+            unsigned pixel = y * EPD_WIDTH + x;
+            unsigned code = (drive_bytes[pixel / 4] >> (2 * (pixel % 4))) & 3;
+            unsigned shift = 4 * (pixel % 2);
+            unsigned old = (physical[pixel / 2] >> shift) & 15;
+            unsigned next = (pixels[pixel / 2] >> shift) & 15;
+            assert(code == (old == next ? 0u : next == 0 ? 1u : 2u));
+            if (code == 1) physical[pixel / 2] &= ~(15u << shift);
+            if (code == 2) physical[pixel / 2] |= 15u << shift;
+        }
+    }
+    assert(!memcmp(physical, pixels, sizeof(physical)));
+    return ESP_OK;
+}
+
+static void test_fast(void)
+{
+    uint64_t rows[EPD_HEIGHT] = {1};
+    for (unsigned a = 0; a < 16; ++a) {
+        for (unsigned b = 0; b < 16; ++b) {
+            history[0] = a;
+            page[0] = b;
+            bool ok = epd_direct_pack(drive_bytes, history, page, rows);
+            assert(ok == (a == b || (a == 0 && b == 15) || (a == 15 && b == 0)));
+            if (ok) assert(drive_bytes[0] == (a == b ? 0 : b ? 2 : 1));
+        }
+    }
+    for (unsigned i = 0; i < 256; ++i) page[i] = i;
+    layout_monochrome(page);
+    for (unsigned i = 0; i < 256; ++i)
+        assert(page[i] == ((i % 16 >= 8 ? 15 : 0) + (i / 16 >= 8 ? 240 : 0)));
+
+    state = (refresh_state_t){.previous = history};
+    record = (refresh_record_t){0};
+    display_options_t fast = {.limit=3, .mode=PARTIAL_FAST};
+    library_layout_t view = {.total=2, .names={"Book A.epub","Book B.epub"}};
+    layout_library(page, &view);
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_FULL);
+    layout_monochrome(page);
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_REGION && last_cycles == 1 && fast_calls == 0);
+    view.focus = 1;
+    layout_library(page, &view);
+    layout_monochrome(page);
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_FAST && fast_calls == 1 && record.count == 2);
+    state = (refresh_state_t){.previous=history, .waking=true};
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_SKIP && record.count == 2);
+    page[0] ^= 0xff;
+    page[sizeof(page)-1] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_FAST && record.count == 3);
+    page[0] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_FULL && record.count == 0 && fast_calls == 2);
+    fail_partial = true;
+    page[0] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+    assert(state.action == REFRESH_FULL && state.partial_error == ESP_FAIL && fast_calls == 3);
+    fail_partial = false;
+    layout_page(page, "Book text", 0, "Page 1");
+    assert(refresh_present(&state, &record, page, DISPLAY_PAGE, fast) == ESP_OK);
+    page[0] ^= 0xff;
+    assert(refresh_present(&state, &record, page, DISPLAY_PAGE, fast) == ESP_OK);
+    assert(state.action == REFRESH_FULL && fast_calls == 3);
+    puts("Fast pixel transitions, menu navigation, fallback and periodic cleaning passed");
 }
 
 static void show(display_view_t view, unsigned limit, refresh_action_t expected)
@@ -121,7 +205,7 @@ int main(void)
     state = (refresh_state_t){.previous = history, .waking = true};
     page[0] ^= 1;
     show(DISPLAY_PAGE, 10, REFRESH_FULL);
-    display_options_t options = {.action = DISPLAY_FORCE, .limit = 10, .reduced = true};
+    display_options_t options = {.action = DISPLAY_FORCE, .limit = 10, .mode = PARTIAL_REDUCED};
     assert(refresh_present(&state, &record, page, DISPLAY_PAGE, options) == ESP_OK);
     assert(state.action == REFRESH_FULL && !record.count);
     layout_library(page, &view);
@@ -166,6 +250,7 @@ int main(void)
         .names={"Book_With_Very_Long_Name_And_Many_Words.epub", "ééééééééééééééééééééééééé.epub",
                 "Title.epub", "Title 2.epub", "Title 3.epub"}};
     layout_library(page, &view);
+    test_fast();
     puts("Library navigation and rendering passed");
     puts("Regional refresh, battery, wake, cleanup and recovery passed");
 }

@@ -25,4 +25,7 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
 // Set the footer icon on a rendered page. Zero clears the reserved area.
 void layout_battery(uint8_t *pixels, int millivolts);
 
+// Threshold each 4-bit pixel independently for direct menu updates.
+void layout_monochrome(uint8_t *pixels);
+
 #endif

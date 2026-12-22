@@ -24,3 +24,6 @@ esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows, 
 
 // Blocking, display task only. The caller must redraw after cleaning.
 esp_err_t ui_module_deep_clean(void);
+
+// ESP_ERR_NOT_SUPPORTED means the caller can retry with a local clear.
+esp_err_t ui_module_present_fast(const uint8_t *previous, const uint8_t *pixels, const uint64_t *rows);

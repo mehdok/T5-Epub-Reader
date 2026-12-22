@@ -477,3 +477,11 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
     centered(p, !view->confirming && view->values[view->focus] ?
              "Up / Down    Press to change" : "Up / Down    Press to select", 270, 940);
 }
+
+void layout_monochrome(uint8_t *pixels)
+{
+    for (size_t i = 0; i < LAYOUT_PAGE_BYTES; ++i) {
+        uint8_t pair = pixels[i];
+        pixels[i] = (pair & 0x08 ? 0x0f : 0) | (pair & 0x80 ? 0xf0 : 0);
+    }
+}

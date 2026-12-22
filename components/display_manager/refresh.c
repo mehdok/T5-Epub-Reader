@@ -65,7 +65,18 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     if (state->action != REFRESH_SKIP) {
         record->valid = false;
         if (state->action == REFRESH_REGION) {
-            state->partial_error = ui_module_present_masked(page, state->mask.rows, options.reduced ? 1 : 4);
+            esp_err_t result = ESP_ERR_NOT_SUPPORTED;
+            if (options.mode == PARTIAL_FAST) {
+                result = ui_module_present_fast(state->previous, page, state->mask.rows);
+                if (result == ESP_OK) state->action = REFRESH_FAST;
+            }
+            // A rejected transition is safe to retry locally before any pulses.
+            // Transfer failures require a full redraw from a known state.
+            if (result == ESP_ERR_NOT_SUPPORTED) {
+                unsigned cycles = options.mode == PARTIAL_STANDARD ? 4 : 1;
+                result = ui_module_present_masked(page, state->mask.rows, cycles);
+            }
+            state->partial_error = result;
             if (state->partial_error != ESP_OK) state->action = REFRESH_FULL;
         }
         if (state->action == REFRESH_FULL) err = ui_module_present(page);
@@ -75,7 +86,7 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
         if (state->known && (reuse || state->action != REFRESH_SKIP))
             memcpy(state->previous, page, UI_NATIVE_PAGE_BYTES);
         if (state->action == REFRESH_FULL) record->count = 0;
-        if (state->action == REFRESH_REGION) ++record->count;
+        if (state->action == REFRESH_REGION || state->action == REFRESH_FAST) ++record->count;
         record->crc = crc;
         record->mv = mv;
         record->view = view;

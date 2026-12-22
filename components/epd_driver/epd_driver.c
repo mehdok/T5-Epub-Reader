@@ -4,6 +4,7 @@
 
 #include "epd_driver.h"
 #include "epd_mask.h"
+#include "epd_direct.h"
 #include "ed047tc1.h"
 
 #include <freertos/FreeRTOS.h>
@@ -226,7 +227,7 @@ esp_err_t epd_push_pixels(Rect_t area, int16_t time, int32_t color)
 }
 
 
-static esp_err_t push_masked(const uint64_t *rows, uint8_t drive)
+static esp_err_t push_masked(const uint64_t *rows, uint8_t drive, const uint8_t *direct)
 {
     // Match epd_clear_area's 50 us gate pulse, including the last active
     // row latched by the first skip after each run.
@@ -239,12 +240,36 @@ static esp_err_t push_masked(const uint64_t *rows, uint8_t drive)
             continue;
         }
         uint8_t *output = epd_get_current_buffer();
-        memset(output, drive, EPD_LINE_BYTES);
-        mask_row((uint32_t *)output, rows[y]);
+        if (direct) {
+            memcpy(output, direct + y * DIRECT_ROW_BYTES, DIRECT_ROW_BYTES);
+        } else {
+            memset(output, drive, EPD_LINE_BYTES);
+            mask_row((uint32_t *)output, rows[y]);
+        }
         write_row(time_dus);
     }
     if (!skipping) skip_row(time_dus);
     return epd_end_frame();
+}
+
+esp_err_t epd_direct_update(const uint8_t *previous, const uint8_t *pixels, const uint64_t *rows)
+{
+    if (!previous || !pixels || !rows) return ESP_ERR_INVALID_ARG;
+    uint8_t *drive = heap_caps_malloc(DIRECT_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!drive) return ESP_ERR_NOT_SUPPORTED; // Reduced mode needs no scratch buffer.
+    esp_err_t err = ESP_ERR_NOT_SUPPORTED;
+    if (epd_direct_pack(drive, previous, pixels, rows)) {
+        // Experimental. Match one directional phase of the existing clear
+        // waveform (four 50 us pulses), with both directions in each scan.
+        epd_poweron();
+        for (unsigned frame = 0; frame < 4; ++frame) {
+            err = push_masked(rows, 0, drive);
+            if (err != ESP_OK) break;
+        }
+        epd_poweroff();
+    }
+    heap_caps_free(drive);
+    return err;
 }
 
 esp_err_t epd_clear_masked(const uint64_t *rows, unsigned cycles)
@@ -252,7 +277,7 @@ esp_err_t epd_clear_masked(const uint64_t *rows, unsigned cycles)
     if (!rows || (cycles != 1 && cycles != 4)) return ESP_ERR_INVALID_ARG;
     for (unsigned cycle = 0; cycle < cycles; ++cycle) {
         for (unsigned phase = 0; phase < 8; ++phase) {
-            esp_err_t err = push_masked(rows, phase < 4 ? DARK_BYTE : CLEAR_BYTE);
+            esp_err_t err = push_masked(rows, phase < 4 ? DARK_BYTE : CLEAR_BYTE, NULL);
             if (err != ESP_OK) return err;
         }
     }
