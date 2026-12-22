@@ -44,6 +44,7 @@ static location_t link_origin;
 static bool has_origin, staging_link, returning;
 static uint8_t *raster;
 static const rich_resource_t *loaded;
+static bool painted_image;
 static void (*report_progress)(unsigned);
 
 void app_reader_set_progress_callback(void (*callback)(unsigned percent))
@@ -67,6 +68,7 @@ static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
         raster = library_figure(book,item,true);
         if (raster) loaded = item;
     }
+    if (paint && raster) painted_image = true;
     END_STAGE(paint ? "image" : "image_info");
     return (rich_bitmap_t){paint ? raster : NULL,item->width,item->height};
 }
@@ -239,13 +241,15 @@ static const epub_contents_t *load_contents(void)
     return contents;
 }
 
-void app_reader_render(uint8_t *pixels, int relative)
+bool app_reader_render(uint8_t *pixels, int relative)
 {
+    painted_image = false;
     unsigned target = page + relative;
     char label[48];
     if (show_header)
         snprintf(label, sizeof(label), "Chapter %u    Page %u", chapter+1, target+1);
     render(pixels, starts[target], show_header ? &(book_header_t){.progress = label} : NULL);
+    return painted_image;
 }
 
 // Borrow the current chapter without advancing pagination or marking progress.

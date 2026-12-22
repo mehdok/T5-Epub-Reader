@@ -220,6 +220,19 @@ static void test_book(void)
     state.waking = true;
     assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
     assert(state.action == REFRESH_SKIP);
+    options.battery = BATTERY_BARS;
+    options.has_image = true;
+    for (unsigned i = 0; i < 4; ++i) {
+        page[0] ^= 0xff;
+        options.has_image = i < 2;
+        assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+        assert(state.action == (i < 3 ? REFRESH_FULL : REFRESH_FAST));
+        if (i == 1) {
+            state.waking = true;
+            assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+            assert(state.action == REFRESH_SKIP && record.has_image);
+        }
+    }
     puts("Book refresh modes, wake, cleanup and transfer recovery passed");
 }
 

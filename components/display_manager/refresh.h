@@ -20,7 +20,7 @@ typedef struct {
     display_view_t view;
     reading_orientation_t orientation;
     unsigned battery;
-    bool valid;
+    bool valid, has_image;
 } refresh_record_t;
 
 typedef struct {

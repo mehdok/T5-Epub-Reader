@@ -144,6 +144,8 @@ The display task updates the indicator at most once per second during progress, 
 
 ## Regional refresh
 
+Turning to or from a page with an inline image uses a full refresh to reduce ghosting. The next text-to-text turn follows the selected mode.
+
 To try fast page turns, choose **Settings → Reading → Page refresh → Fast**. The first page gets a full redraw. Turn through eleven different pages with the default interval and look for ten fast turns followed by a full refresh. Check for shadows between lines. Hold the wheel centre or IO21 for about four seconds and release to redraw the current page and restart the count. Try a shorter interval if shadows accumulate. For smoother grayscale text, try Reduced flash.
 
 ## Storage and page turns

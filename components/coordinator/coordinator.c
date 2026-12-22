@@ -36,7 +36,7 @@ static bool flush_pending;
 static unsigned selected, current;
 static RTC_DATA_ATTR unsigned focus;
 static bool missing_card, deferred_scan;
-static bool sharing, reading, menu, cached[3];
+static bool sharing, reading, menu, cached[3], has_image[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
 static const char *const orientations[ORIENTATION_COUNT] = {
@@ -252,7 +252,7 @@ static void cache_page(unsigned slot, int relative)
 {
     uint8_t *pixels = display_manager_slot(slot);
     int64_t started = esp_timer_get_time();
-    app_reader_render(pixels, relative);
+    has_image[slot] = app_reader_render(pixels, relative);
     slow_stage(relative ? "prefetch" : "render", started);
     cached[slot] = true;
 }
@@ -269,6 +269,7 @@ static esp_err_t draw_page(int direction, int64_t start, display_action_t action
     bool fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT);
     if (!cached[current]) cache_page(current, 0);
     display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
+        .has_image = has_image[current],
         .orientation = session.orientation, .battery = session.header.battery,
         .action = action, .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
     });
@@ -814,7 +815,8 @@ static void handle(app_event_t e)
             // The library's Wi-Fi gesture doubles as a manual cleaning shortcut in a book.
             if (!cached[current]) cache_page(current, 0);
             display_manager_submit_view(current, e.accepted_us, DISPLAY_BOOK,
-                (display_options_t){.action = DISPLAY_FORCE, .orientation = session.orientation, .battery = session.header.battery});
+                (display_options_t){.action = DISPLAY_FORCE, .has_image = has_image[current],
+                                    .orientation = session.orientation, .battery = session.header.battery});
             ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
             return;
         }

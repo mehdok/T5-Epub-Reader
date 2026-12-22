@@ -99,7 +99,7 @@ static void navigation(void)
     assert(app_reader_item_count()==2);
     char label[128];
     assert(app_reader_item(0,label,sizeof(label)));
-    app_reader_render(page,0);
+    assert(app_reader_render(page,0));
     assert(app_reader_figure(0,other,0) && app_reader_figure(0,other,4));
     assert(!app_reader_item(1,label,sizeof(label)));
     assert(app_reader_stage_link(1)==ESP_OK);

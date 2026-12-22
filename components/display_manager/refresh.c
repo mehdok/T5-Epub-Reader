@@ -63,7 +63,10 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     bool page_overlay = book || view == DISPLAY_PAGE;
     if (page_overlay) layout_battery_value(page, mv, options.orientation, options.battery);
     else layout_library_battery(page, mv);
-    bool regional = view != DISPLAY_PAGE && view == record->view;
+    // A dense illustration can leave residual ink on either side of a turn.
+    // Keep identical-frame and deep-sleep reuse even for illustrated pages.
+    bool regional = view != DISPLAY_PAGE && view == record->view &&
+                    !(book && (options.has_image || record->has_image));
     state->action = reuse ? REFRESH_SKIP :
         refresh_plan(&state->mask, state->known && same_layout ? state->previous : NULL, page,
                      regional, book, *count, options.limit);
@@ -98,6 +101,7 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
         record->view = view;
         record->orientation = options.orientation;
         record->battery = options.battery;
+        record->has_image = book && options.has_image;
         record->valid = true;
     }
     if (page_overlay) layout_battery_value(page, 0, options.orientation, options.battery);

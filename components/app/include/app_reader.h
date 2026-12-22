@@ -13,7 +13,8 @@ void app_reader_reflow(const reading_style_t style, reading_orientation_t orient
 esp_err_t app_reader_turn(int direction);
 location_t app_reader_position(void);
 void app_reader_set_header(bool enabled);
-void app_reader_render(uint8_t *pixels, int relative);
+// Returns true if an inline image was painted into this page.
+bool app_reader_render(uint8_t *pixels, int relative);
 bool app_reader_has_page(int relative);
 // Valid while a book is open, until the next chapter load.
 const char *app_reader_sample(void);

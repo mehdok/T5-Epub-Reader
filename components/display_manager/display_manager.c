@@ -142,10 +142,10 @@ static void present_task(void *arg)
                            action == REFRESH_SKIP ? "skip" :
                            job.options.mode == PARTIAL_STANDARD ? "partial" : "reduced";
         ESP_LOGI("display", "mode=%s partial_count=%u masked_words=%u dispatch_us=%" PRId64
-                 " panel_us=%" PRId64 " result=%s",
+                 " panel_us=%" PRId64 " image=%d result=%s",
                  mode, job.view == DISPLAY_BOOK ? retained.page_count : retained.count,
                  (action == REFRESH_REGION || action == REFRESH_FAST) ? state.mask.words : 0,
-                 start - job.accepted, esp_timer_get_time() - start, esp_err_to_name(err));
+                 start - job.accepted, esp_timer_get_time() - start, job.options.has_image, esp_err_to_name(err));
         xQueueSend(results, &err, portMAX_DELAY);
     }
 }
