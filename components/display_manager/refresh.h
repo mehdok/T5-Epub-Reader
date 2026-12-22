@@ -34,3 +34,6 @@ typedef struct {
 
 esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
                           uint8_t *page, display_view_t view, display_options_t options);
+
+// A temporary frame is never a checkpoint. The caller owns both buffers.
+esp_err_t refresh_feedback(refresh_state_t *state, const uint8_t *target);

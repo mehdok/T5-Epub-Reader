@@ -1,4 +1,5 @@
 #include "app_reader.h"
+#include "count_worker.h"
 #include "library_manager.h"
 #include "typography.h"
 #include "rich_layout.h"
@@ -6,6 +7,15 @@
 #include "esp_heap_caps.h"
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
+#include "esp_timer.h"
+#define START_STAGE() int64_t started = esp_timer_get_time()
+#define END_STAGE(name) do { \
+    int elapsed = (int)((esp_timer_get_time() - started)/1000); \
+    if (elapsed >= 30) ESP_LOGI("perf", "%s_ms=%d", name, elapsed); \
+} while (0)
+#else
+#define START_STAGE() ((void)0)
+#define END_STAGE(name) ((void)0)
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +48,12 @@ static location_t link_origin;
 static bool has_origin, staging_link, returning;
 static uint8_t *raster;
 static const rich_resource_t *loaded;
+static void (*report_progress)(unsigned);
+
+void app_reader_set_progress_callback(void (*callback)(unsigned percent))
+{
+    report_progress = callback;
+}
 
 static void clear_raster(void)
 {
@@ -48,12 +64,14 @@ static void clear_raster(void)
 
 static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
 {
+    START_STAGE();
     if (!paint) library_figure(book,item,false);
     else if (loaded != item) {
         clear_raster();
         raster = library_figure(book,item,true);
         if (raster) loaded = item;
     }
+    END_STAGE(paint ? "image" : "image_info");
     return (rich_bitmap_t){paint ? raster : NULL,item->width,item->height};
 }
 
@@ -64,10 +82,13 @@ static size_t render(uint8_t *pixels, size_t start, const book_header_t *header)
 
 static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
 {
+    START_STAGE();
+    count_worker_drain();
     counting_document = false; // Foreground navigation takes priority over an idle scan.
     esp_err_t err = epub_read_document(path,index,scratch,CHAPTER_BYTES,toc,&pending);
     if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE)
         err = epub_read_indexed(path,index,scratch,CHAPTER_BYTES,toc);
+    END_STAGE("chapter");
     return err;
 }
 
@@ -92,6 +113,10 @@ esp_err_t app_reader_init(void)
 
 static void paginate(uint32_t anchor)
 {
+    START_STAGE();
+    size_t length = strlen(text);
+    size_t goal = anchor < length ? anchor : length;
+    unsigned milestone = 0;
     starts[0] = 0;
     last = page = 0;
     while (text[starts[last]] && starts[last] < anchor && last < MAX_PAGES - 1) {
@@ -99,20 +124,30 @@ static void paginate(uint32_t anchor)
         if (next <= starts[last] || !text[next]) break;
         starts[++last] = next;
         if (next <= anchor) page = last;
+        if (report_progress && goal && next < goal) {
+            unsigned percent = next * 100 / goal;
+            if (percent >= milestone) {
+                report_progress(percent);
+                milestone = percent + 5;
+            }
+        }
     }
     // Backward chapter crossings use UINT32_MAX to request the last page.
-    anchor_offset = anchor != UINT32_MAX && anchor < strlen(text) ? anchor : starts[page];
+    anchor_offset = anchor != UINT32_MAX && anchor < length ? anchor : starts[page];
+    END_STAGE("paginate");
 }
 
 void app_reader_flush_counts(void)
 {
+    // Called before sleep, closing the book or changing the indexed layout.
+    count_worker_drain();
     if (counts && count_dirty && library_pages_save(book, count_layout, counts))
         count_dirty = false;
 }
 
 static void release_counts(void)
 {
-    if (counting_document) epub_document_clear(&pending);
+    if (!staged) epub_document_clear(&pending);
     counting_document = count_failed = count_dirty = false;
     free(counts);
     counts = NULL;
@@ -145,7 +180,7 @@ bool app_reader_counting(void)
 }
 
 // Keep the visible document and its page boundaries intact. The coordinator
-// lends us the staging buffer only between input events. If it is reclaimed,
+// lends the worker the staging buffer. If navigation reclaims it,
 // reload the document at the last measured page on the next idle slice.
 bool app_reader_count_step(void)
 {
@@ -153,12 +188,12 @@ bool app_reader_count_step(void)
     unsigned i = counts->count;
     esp_err_t err = ESP_OK;
     if (!counting_document) {
-        err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+        if (!count_worker_poll(book, i, scratch, CHAPTER_BYTES, &pending, &err)) return false;
         if (err == ESP_ERR_NO_MEM && raster) {
             // The displayed page already owns its pixels. Release the decoded
             // figure before retrying a large chapter on the S3.
             clear_raster();
-            err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+            return false;
         }
         if (err == ESP_ERR_NOT_FOUND && i > chapter && !counts->offset && counts->ends[i-1]) {
             counts->complete = 1;
@@ -170,7 +205,7 @@ bool app_reader_count_step(void)
         counting_document = true;
         return false;
     }
-    for (unsigned n = 0; n < 8 && scratch[counts->offset]; ++n) {
+    for (unsigned n = 0; n < 2 && scratch[counts->offset]; ++n) {
         size_t next = layout_document_page(NULL, scratch, counts->offset, NULL, style,
                                            &pending, image_for, orientation);
         if (next <= counts->offset || next >= CHAPTER_BYTES || counts->pages >= MAX_PAGES) goto failed;

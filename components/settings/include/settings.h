@@ -28,6 +28,7 @@ typedef struct {
     library_preferences_t library;
     uint32_t orientation;
     header_preferences_t header;
+    uint32_t hide_busy;
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

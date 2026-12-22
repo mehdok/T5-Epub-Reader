@@ -213,5 +213,23 @@ int main(void)
     assert(!memcmp(&boot, &restored, sizeof(boot)));
     boot.header.battery = BATTERY_COUNT;
     assert(settings_save_session(&boot) == ESP_FAIL);
+    typedef struct {
+        uint32_t version, sequence;
+        uint8_t payload[offsetof(reader_session_t, hide_busy)];
+        uint32_t crc;
+    } v8_record_t;
+    boot = settings_load_session();
+    boot.header.title = 0;
+    v8_record_t v8 = {.version=8, .sequence=115};
+    memcpy(v8.payload, &boot, sizeof(v8.payload));
+    v8.crc = esp_rom_crc32_le(0, (const uint8_t *)&v8, offsetof(v8_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&v8, sizeof(v8), 1, legacy) == 1 && !fclose(legacy));
+    restored = settings_load_session();
+    assert(!restored.hide_busy && !memcmp(&boot, &restored, sizeof(boot)));
+    boot.hide_busy = 1;
+    assert(settings_save_session(&boot) == ESP_OK && settings_load_session().hide_busy);
+    boot.hide_busy = 2;
+    assert(settings_save_session(&boot) == ESP_FAIL);
     puts("Session migration, display preferences and failed save retry passed");
 }

@@ -16,3 +16,5 @@ void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, uns
                         reading_orientation_t orientation, unsigned battery);
 void layout_battery_value(uint8_t *pixels, int mv, reading_orientation_t orientation, unsigned mode);
 void layout_book_battery(uint8_t *pixels, int mv, reading_orientation_t orientation);
+void layout_activity(uint8_t *pixels, reading_orientation_t orientation, bool reading,
+                     unsigned battery, const char *label, unsigned percent);

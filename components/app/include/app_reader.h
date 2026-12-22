@@ -7,6 +7,7 @@
 #include "reader_header.h"
 #include "esp_err.h"
 esp_err_t app_reader_init(void);
+void app_reader_set_progress_callback(void (*callback)(unsigned percent));
 esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_t style, reading_orientation_t orientation);
 void app_reader_reflow(const reading_style_t style, reading_orientation_t orientation);
 esp_err_t app_reader_turn(int direction);

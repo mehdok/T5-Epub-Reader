@@ -1,4 +1,6 @@
 #include "refresh.h"
+#include "activity.h"
+#include "rich_layout.h"
 #include "reader_header.h"
 #include "epd_mask.h"
 #include "epd_direct.h"
@@ -255,6 +257,64 @@ static void test_library_covers(void)
     puts("Grid and list selection preserve grayscale covers during Fast refresh");
 }
 
+static void test_activity(void)
+{
+    activity_t a = {0};
+    activity_watch(&a, 100, NULL, 0);
+    assert(activity_deadline(&a) == 300100);
+    activity_retire(&a, 100);
+    activity_watch(&a, 100, NULL, 0);
+    assert(!activity_deadline(&a));
+    activity_watch(&a, 200, "Opening book...", 0);
+    activity_watch(&a, 200, NULL, 0);
+    assert(!strcmp(a.label, "Opening book..."));
+    a.painted = true;
+    a.painted_label = a.label;
+    a.last_paint = 300200;
+    assert(!activity_deadline(&a));
+    activity_watch(&a, 200, "Laying out pages", 30);
+    assert(activity_deadline(&a) == 1000200);
+    a.detailed = true;
+    assert(activity_deadline(&a) == 3000200);
+    a.last_paint = 3000200;
+    a.shown = 30;
+    assert(!activity_deadline(&a));
+    activity_watch(&a, 200, a.label, 55);
+    assert(activity_deadline(&a) == 4000200);
+    activity_retire(&a, 201);
+    assert(!activity_deadline(&a));
+
+    // Drive the real mask and pixel transition logic against the simulated panel.
+    static uint8_t pristine[UI_NATIVE_PAGE_BYTES];
+    for (unsigned orientation = PORTRAIT; orientation < ORIENTATION_COUNT; ++orientation) {
+        memset(history, 255, sizeof(history));
+        memcpy(pristine, history, sizeof(history));
+        memcpy(physical, history, sizeof(history));
+        state = (refresh_state_t){.previous = history, .known = true};
+        memcpy(page, history, sizeof(page));
+        layout_activity(page, orientation, true, BATTERY_BARS, "Loading page...", 0);
+        unsigned prior = fast_calls;
+        assert(refresh_feedback(&state, page) == ESP_OK && fast_calls == prior+1);
+        assert(memcmp(physical, pristine, sizeof(physical)));
+        state.previous = page;
+        assert(refresh_feedback(&state, pristine) == ESP_OK);
+        assert(!memcmp(physical, pristine, sizeof(physical)));
+    }
+    memset(history, 0x77, sizeof(history));
+    memcpy(physical, history, sizeof(history));
+    memcpy(page, history, sizeof(page));
+    state = (refresh_state_t){.previous = history, .known = true};
+    layout_activity(page, PORTRAIT, false, BATTERY_BARS, "Reading book details", 60);
+    unsigned prior = partial_calls;
+    assert(refresh_feedback(&state, page) == ESP_OK && partial_calls == prior+1);
+    state.previous = page;
+    fail_partial = true;
+    assert(refresh_feedback(&state, history) == ESP_FAIL && !state.known);
+    fail_partial = false;
+    assert(refresh_feedback(&state, history) == ESP_ERR_NOT_SUPPORTED);
+    puts("Delayed feedback, cancellation, progress throttling and panel recovery passed");
+}
+
 int main(void)
 {
     library_layout_t view = {.total = 2, .names = {"Book_A.EPUB", "Book B.epub"}, .chapters = {1}};
@@ -371,6 +431,7 @@ int main(void)
     test_fast();
     test_book();
     test_library_covers();
+    test_activity();
     puts("Library navigation and rendering passed");
     puts("Regional refresh, battery, wake, cleanup and recovery passed");
 }

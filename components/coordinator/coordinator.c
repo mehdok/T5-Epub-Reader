@@ -51,10 +51,31 @@ static location_t shown;
 static char progress_path[BOOK_PATH_SIZE];
 static const char *TAG = "reader";
 
+// Only the coordinator writes the action context. The input and display
+// tasks exchange immutable timestamps and static labels through their queues.
+static int64_t action_start;
+static const char *action_label;
+static void report_activity(const char *label, unsigned percent)
+{
+    if (!action_start) return;
+    action_label = label;
+    display_activity_update(action_start, label, percent);
+}
+
+static void page_progress(unsigned percent) { report_activity("Laying out pages", percent); }
+static void sort_progress(unsigned percent) { report_activity("Reading book details", percent); }
+
+static void slow_stage(const char *stage, int64_t start)
+{
+    int ms = (int)((esp_timer_get_time() - start)/1000);
+    if (ms >= 30) ESP_LOGI("perf", "%s_ms=%d", stage, ms);
+}
+
 static void post_key(reader_key_t key)
 {
     app_event_t event = {key, esp_timer_get_time()};
     if (!xQueueSend(events, &event, 0)) ESP_LOGW(TAG, "Input queue full");
+    else display_activity_waiting(event.accepted_us);
 }
 
 // Save only locations that made it to the panel. Keep failed writes pending
@@ -62,7 +83,9 @@ static void post_key(reader_key_t key)
 static bool checkpoint(void)
 {
     if (pending_progress) {
+        int64_t started = esp_timer_get_time();
         esp_err_t err = settings_save(progress_path, shown);
+        slow_stage("progress_save", started);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Progress save failed: %s", esp_err_to_name(err));
             return false;
@@ -70,7 +93,9 @@ static bool checkpoint(void)
         pending_progress = false;
     }
     if (pending_session) {
+        int64_t started = esp_timer_get_time();
         esp_err_t err = settings_save_session(&session);
+        slow_stage("settings_save", started);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Session save failed: %s", esp_err_to_name(err));
             return false;
@@ -138,7 +163,7 @@ static void apply_library_preferences(void)
     if (applied_order == session.library.order && applied_slots == library_slots()) return;
     if (applied_order != session.library.order) {
         const char *path = library_path(selected);
-        library_sort(session.library.order);
+        library_sort_progress(session.library.order, sort_progress);
         int found = library_find(path);
         if (found >= 0) selected = (unsigned)found;
         applied_order = session.library.order;
@@ -152,8 +177,11 @@ static void apply_library_preferences(void)
 
 static esp_err_t scan_catalog(void)
 {
+    report_activity("Scanning library...", 0);
+    int64_t started = esp_timer_get_time();
     esp_err_t err = library_rescan();
-    if (session.library.order != LIBRARY_FILENAME) library_sort(session.library.order);
+    slow_stage("library_scan", started);
+    if (session.library.order != LIBRARY_FILENAME) library_sort_progress(session.library.order, sort_progress);
     applied_order = session.library.order;
     applied_slots = library_slots();
     cover_first = UINT32_MAX;
@@ -173,6 +201,7 @@ static void finish_deferred_scan(void)
 
 static void show_library(int64_t start)
 {
+    report_activity("Loading library...", 0);
     // The catalog owns the path used to checkpoint unfinished page counts.
     app_reader_close();
     finish_deferred_scan();
@@ -190,7 +219,10 @@ static void show_library(int64_t start)
         .first = first, .total = library_count(), .focus = focus,
         .missing = missing_card, .partial = library_partial(),
     };
-    for (unsigned row = 0; row < library_slots() && first + row < view.total; ++row) {
+    unsigned rows = view.total > first ? view.total - first : 0;
+    if (rows > library_slots()) rows = library_slots();
+    for (unsigned row = 0; row < rows; ++row) {
+        report_activity("Loading library...", row * 100 / rows);
         library_book_t book;
         if (!library_get_book(first + row, &book)) continue;
         view.names[row] = book.path + strlen(BOOK_DIR);
@@ -220,7 +252,9 @@ static unsigned neighbor(int delta)
 static void cache_page(unsigned slot, int relative)
 {
     uint8_t *pixels = display_manager_slot(slot);
+    int64_t started = esp_timer_get_time();
     app_reader_render(pixels, relative);
+    slow_stage(relative ? "prefetch" : "render", started);
     cached[slot] = true;
 }
 
@@ -241,8 +275,10 @@ static esp_err_t draw_page(int direction, int64_t start, display_action_t action
     });
     // Only the two other slots can be written while the panel owns current.
     for (int delta = 1; delta >= -1; delta -= 2) {
+        if (uxQueueMessagesWaiting(events)) break;
         unsigned slot = neighbor(delta);
         if (!cached[slot] && app_reader_has_page(delta)) {
+            if (uxQueueMessagesWaiting(events)) break;
             cache_page(slot, delta);
         }
     }
@@ -266,6 +302,7 @@ static void present_page(int direction, int64_t start)
 
 static bool open_selected(int64_t start)
 {
+    report_activity("Opening book...", 0);
     focus = selected % library_slots();
     const char *path = library_path(selected);
     reading_style_t style;
@@ -289,6 +326,7 @@ static void scan(int64_t start, bool boot)
     esp_err_t err = storage_mount();
     missing_card = err != ESP_OK;
     session = settings_load_session();
+    display_activity_enable(!session.hide_busy);
     applied_slots = library_slots();
     pending_session = pending_progress = false;
     bool wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
@@ -323,6 +361,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
         "Clear the entire screen once and redraw Settings.",
+        "Show a message when a button action takes over 300 ms.",
         "For persistent shadows. Review the steps before starting.",
         "An active USB host or Wi-Fi transfer pauses automatic sleep.",
         "Sleep immediately, even when connected to your computer.",
@@ -342,6 +381,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         .focus = controls.option,
         .values = {
             [OPT_ORIENTATION] = orientations[session.orientation],
+            [OPT_BUSY] = session.hide_busy || !CONFIG_READER_PARTIAL_LIMIT ? "Off" : "Auto",
             [OPT_RESUME] = session.resume_on_boot ? "On" : "Off",
             [OPT_PAGE_MODE] = pages ? page_modes[session.page_refresh] : "Full",
             [OPT_PAGE_INTERVAL] = page_interval,
@@ -424,11 +464,15 @@ static void show_settings(int64_t start, display_action_t action)
             action == DISPLAY_CLEAN ? "Cleaning failed. Try Refresh now." : "Display error. Please retry."));
     }
     // Discard input queued during long cleaning or a confirmation redraw.
-    if (action == DISPLAY_CLEAN || controls.confirming || err != ESP_OK) xQueueReset(events);
+    if (action == DISPLAY_CLEAN || controls.confirming || err != ESP_OK) {
+        xQueueReset(events);
+        display_activity_end(esp_timer_get_time());
+    }
 }
 
 static void open_settings(int64_t start)
 {
+    report_activity("Opening settings...", 0);
     menu = true;
     controls = (settings_menu_t){.option = OPT_RESUME};
     show_settings(start, DISPLAY_AUTO);
@@ -447,6 +491,7 @@ static void show_navigation(int64_t start, const char *notice)
     memset(cached, 0, sizeof(cached));
     display_view_t view;
     if (nav.view == BOOK_FIGURE) {
+        report_activity("Loading image...", 0);
         if (app_reader_figure(nav.first+nav.row, display_manager_slot(0), nav.zoom)) {
             display_manager_submit_view(0, start, DISPLAY_PAGE,
                                         (display_options_t){.orientation = session.orientation, .battery = session.header.battery});
@@ -514,9 +559,11 @@ static void close_settings(int64_t start)
 
 static void flush_library(void)
 {
+    int64_t started = esp_timer_get_time();
     if (flush_pending && library_flush() != ESP_OK)
         ESP_LOGW(TAG, "Cannot save library index. Books remain available.");
     flush_pending = false;
+    slow_stage("library_save", started);
 }
 
 static void enter_sleep(bool manual)
@@ -544,8 +591,15 @@ static void enter_sleep(bool manual)
     if (!manual && usb_serial_jtag_is_connected()) return;
     flush_library();
     if (reading) app_reader_flush_counts();
+    // Drain any temporary indicator before retaining panel state for sleep.
+    display_activity_suspend();
+    if (uxQueueMessagesWaiting(events) || (!manual && usb_serial_jtag_is_connected())) {
+        display_activity_enable(!session.hide_busy);
+        return;
+    }
     err = storage_unmount();
     if (err != ESP_OK) {
+        display_activity_enable(!session.hide_busy);
         ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
         return;
     }
@@ -624,6 +678,7 @@ static void handle_settings(app_event_t e)
         action = DISPLAY_FORCE;
     } else {
         menu_change(&session, controls.option, CONFIG_READER_PARTIAL_LIMIT);
+        if (controls.option == OPT_BUSY) display_activity_enable(!session.hide_busy);
         pending_session = true;
         checkpoint();
     }
@@ -632,6 +687,7 @@ static void handle_settings(app_event_t e)
 
 static void start_sharing(int64_t start)
 {
+    report_activity("Starting Wi-Fi...", 0);
     flush_library();
     esp_err_t storage = storage_prepare_books();
     if (storage != ESP_OK) {
@@ -658,6 +714,7 @@ static void start_sharing(int64_t start)
 
 static void resume_book(int64_t start, bool jump, bool force)
 {
+    report_activity(jump ? "Opening chapter..." : "Loading page...", 0);
     if (jump && !checkpoint()) {
         show_navigation(start, NULL);
         return;
@@ -749,6 +806,7 @@ static void handle(app_event_t e)
 {
     // Do not touch the card until httpd_stop has joined the server task.
     if (sharing) {
+        report_activity("Closing Wi-Fi...", 0);
         if (web_ui_stop() != ESP_OK) return;
         wifi_module_stop();
         sharing = false;
@@ -784,6 +842,7 @@ static void handle(app_event_t e)
             return;
         }
         if (e.key == KEY_SELECT) {
+            report_activity("Opening menu...", 0);
             contents = app_reader_contents();
             nav = (reading_nav_t){.view = BOOK_MENU, .marked = app_reader_section()};
             show_navigation(e.accepted_us, NULL);
@@ -799,6 +858,7 @@ static void handle(app_event_t e)
             show_library(e.accepted_us);
             return;
         }
+        report_activity("Loading page...", 0);
         esp_err_t err = app_reader_turn(delta);
         if (err == ESP_OK) present_page(delta, e.accepted_us);
         else if (err != ESP_ERR_NOT_FOUND) {
@@ -843,6 +903,7 @@ static void run(void *arg)
         ESP_ERROR_CHECK(display_manager_wait());
     }
 #endif
+    app_reader_set_progress_callback(page_progress);
     scan(esp_timer_get_time(), true);
     ESP_ERROR_CHECK(input_init(post_key));
     idle_timer_t idle = {0};
@@ -864,10 +925,20 @@ static void run(void *arg)
         // second while automatic sleep is enabled. Input still wakes us immediately.
         TickType_t wait = mode == IDLE_DISABLED && !flush_pending ? portMAX_DELAY : pdMS_TO_TICKS(500);
         bool count = reading && !menu && !sharing && nav.view == BOOK_PAGE && app_reader_counting();
-        if (count) wait = pdMS_TO_TICKS(40) + 1;
+        if (count && !flush_pending) wait = pdMS_TO_TICKS(10) + 1;
         app_event_t event;
         if (xQueueReceive(events, &event, wait)) {
+            int64_t started = esp_timer_get_time();
+            action_start = event.accepted_us;
+            report_activity(menu ? "Updating settings..." : "Working...", 0);
             handle(event);
+            display_activity_end(action_start);
+            int64_t finished = esp_timer_get_time();
+            ESP_LOGI("perf", "key=%u action=%s queue_ms=%d handler_ms=%d total_ms=%d pending=%u",
+                     (unsigned)event.key, action_label, (int)((started-action_start)/1000),
+                     (int)((finished-started)/1000), (int)((finished-action_start)/1000),
+                     (unsigned)uxQueueMessagesWaiting(events));
+            action_start = 0;
             if (idle.mode == IDLE_COUNTDOWN) idle.mode = IDLE_DISABLED;
         } else if (flush_pending && !sharing) {
             flush_library();

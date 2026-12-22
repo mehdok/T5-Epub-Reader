@@ -51,6 +51,8 @@
 - [ ] Verify on the panel that changing size mid-chapter, sleeping and switching books preserve the current passage.
 - [x] Add one global orientation for book pages and the image viewer while preserving reading location. Keep menus in portrait.
 - [x] Add [reading header options](docs/header.png) for chapter and page, book percentage, page totals, chapter title, battery bars, estimated percentage and voltage.
+- [x] Add delayed busy feedback, stage progress, timing logs and an unpinned chapter parser for background counting.
+- [ ] Compare Auto and Off on the board when opening books, crossing an image-heavy chapter and changing settings. Check the header clears on cancel, input bursts and sleep. Record queue, panel and worker timing.
 - [ ] Measure input latency and power use during idle counting on the LilyGO. Verify partial count recovery after sleep and check numeric battery indicators in Fast mode.
 
 ## 6. Rich EPUB reading

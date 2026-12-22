@@ -115,6 +115,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |
 | Full refresh after (Display) | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
 | Refresh now | | Force a full clear and redraw of Settings, even when nothing changed. Try this first for shadows. |
+| Busy indicator | Auto | Show delayed feedback during slow button actions. Off disables these extra panel updates. |
 | Deep clean | | Open a confirmation screen with Cancel selected. Move to Start deep clean and press again to run it. |
 | Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode and an active USB host pause automatic sleep. |
 | Sleep now | | Return to the underlying reading page or library and enter deep sleep immediately. |
@@ -157,6 +158,22 @@ Open **Settings → Reading → Typography** while reading to start at the first
 The reader saves one style for all books. Each book keeps its own chapter and text offset. When a change moves the page boundaries, the reader displays the page containing the saved passage. The page number and first line may change. Turning a page sets the next reading position. Unapplied changes are discarded on cancel or sleep.
 
 The [font converter and licenses](components/layout_module/fonts/) accompany the generated bitmap tables. Normal builds require no font tooling. To regenerate from the [Google Fonts repository](https://github.com/google/fonts), run `sh components/layout_module/fonts/generate.sh` with FreeType, pkg-config, curl and shasum installed. The script verifies the downloaded files against the recorded hashes. The added tables cover printable ASCII and selected punctuation and symbols. Missing glyphs appear as question marks.
+
+### Slow actions and the busy indicator
+
+**Settings → Display → Busy indicator** defaults to Auto. On a slow operation, the display task can replace the title with an [hourglass and activity label](docs/busy-header.png). A button action that reaches the display queue within 300 ms normally needs no feedback. A more specific label can replace the original after a second. If a measurable stage lasts past three seconds, the reader can show a [progress bar](docs/busy-progress.png). It measures work completed within that stage, such as bytes laid out to reach a saved passage, metadata entries checked or library rows prepared. File opening and image decoding have no reliable percentage.
+
+The display task updates the indicator at most once per second during progress, at coarse milestones. It uses Fast for binary transitions and one local cleaning cycle for grayscale. A temporary update leaves the normal page and menu cleanup counters unchanged. The final frame replaces the indicator directly. Cancellation restores the previous screen. A refresh already driving the panel must finish before another update can start. The indicator can therefore help with loading and queue delays but cannot interrupt a slow physical refresh.
+
+**Off** leaves the timing logs enabled. A build with `CONFIG_READER_PARTIAL_LIMIT=0` disables the indicator. Feedback is skipped if panel history or temporary PSRAM is unavailable. The first update borrows 259,200 bytes of PSRAM and a subsequent milestone can temporarily require a second buffer of that size, in addition to the Fast driver buffer.
+
+The coordinator checks for queued input before preparing each adjacent page. Background page counting uses a lower-priority, unpinned task to read and parse a chapter. FreeRTOS can schedule it on either core while the coordinator handles input. The reader shares the staging buffer, so a foreground chapter change may need to wait for an in-flight read. The display task alone drives panel updates. The low-level driver retains its separate producer and consumer on the two cores.
+
+#### Reading the timing log
+
+- `perf` reports `queue_ms` from input acceptance to handler start, `handler_ms` through handler return and `total_ms` for both. The handler may still be preparing adjacent pages or saving progress after the screen changes.
+- Stages taking at least 30 ms log separately. Look for `chapter_ms`, `image_ms`, `render_ms`, `paginate_ms`, `prefetch_ms`, `idle_chapter_ms` and storage timings. Some stages overlap or include others.
+- `display` reports `dispatch_us` from input acceptance to the start of final presentation and `panel_us` for presentation. `activity` reports when feedback started. Compare the same action with the indicator set to Auto and Off.
 
 ### Regional refresh
 

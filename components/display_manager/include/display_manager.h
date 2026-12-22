@@ -26,3 +26,11 @@ typedef struct {
 } display_options_t;
 void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view,
                                  display_options_t options);
+
+// Non-blocking notification from input, followed by coordinator-owned updates.
+// Labels must be string literals. Zero percent means indeterminate.
+void display_activity_waiting(int64_t accepted);
+void display_activity_update(int64_t accepted, const char *label, unsigned percent);
+void display_activity_end(int64_t through);
+void display_activity_enable(bool enabled);
+void display_activity_suspend(void);

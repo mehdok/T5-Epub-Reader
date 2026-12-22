@@ -838,7 +838,7 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
     static const char *const labels[] = {
         "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Orientation", "Header", "Library",
         "Menu refresh", "Full refresh after", "Refresh now",
-        "Deep clean", "Idle sleep", "Sleep now", "Done"
+        "Busy indicator", "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
     heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : view->header ? "Header" : "Settings");
@@ -871,8 +871,8 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                 draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 26);
                 y += 32;
             }
-            option_row(p, y, 40, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
-            y += 42;
+            option_row(p, y, 38, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+            y += 40;
         }
         const char *help = view->help;
         for (int baseline = 837; *help && baseline <= 870; baseline += 32) {
@@ -1039,3 +1039,46 @@ void layout_contents(uint8_t *p, const contents_layout_t *v)
 }
 
 #include "rich_layout.inc"
+
+// Draw only into a display-owned copy of the last successful frame.
+void layout_activity(uint8_t *pixels, reading_orientation_t orientation, bool reading,
+                     unsigned battery, const char *label, unsigned percent)
+{
+    canvas_t c = canvas(pixels, orientation);
+    c.binary = true;
+    // Replace the entire title line to avoid fragments of the old text.
+    // Leave the battery and the separator untouched.
+    int right = c.width - MARGIN;
+    if (battery != BATTERY_HIDDEN)
+        right -= (battery == BATTERY_BARS ? 44 : VALUE_WIDTH) + 6;
+    int y0 = reading ? 0 : 6, y1 = reading ? HEADER_RULE : 90;
+    int baseline = reading ? HEADER_BASELINE : 63;
+    for (int y = y0; y < y1; ++y)
+        for (int x = MARGIN-4; x < right; ++x)
+            paint_pixel(c, x, y, 15, true);
+    // A small hourglass stays static on e-paper.
+    int top = baseline - 22;
+    for (int i = 0; i < 24; ++i) {
+        int inset = (i < 12 ? i : 23-i) * 9 / 11;
+        canvas_ink(c, MARGIN+inset, top+i, 3, 1);
+        canvas_ink(c, MARGIN+20-inset, top+i, 3, 1);
+    }
+    canvas_ink(c, MARGIN, top, 23, 3);
+    canvas_ink(c, MARGIN, top+21, 23, 3);
+    line_t line = measure_font(label, right-MARGIN-38, small);
+    canvas_draw_font(c, line, MARGIN+36, baseline, small, true);
+    if (!percent) return;
+
+    int w = 380, h = 108, left = (c.width-w)/2;
+    top = (c.height-h)/2;
+    for (int y = top-4; y < top+h+4; ++y)
+        for (int x = left-4; x < left+w+4; ++x)
+            paint_pixel(c, x, y, 15, true);
+    canvas_frame(c, left, top, w, h, 3);
+    char value[16];
+    snprintf(value, sizeof(value), "%u%%", percent);
+    line = measure_font(value, w, ui_font);
+    canvas_draw_line(c, line, (c.width-line.width)/2, top+43);
+    canvas_frame(c, left+24, top+62, w-48, 22, 2);
+    canvas_ink(c, left+28, top+66, (w-56)*(int)(percent > 100 ? 100 : percent)/100, 14);
+}

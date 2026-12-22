@@ -26,6 +26,7 @@ bool library_get_book(unsigned index, library_book_t *out);
 bool library_get_cover(unsigned index, cover_bitmap_t *out);
 void library_progress_changed(unsigned index);
 void library_sort(library_order_t order);
+void library_sort_progress(library_order_t order, void (*report)(unsigned percent));
 int library_search(const char *query, unsigned start);
 esp_err_t library_flush(void);
 esp_err_t library_contents_load(const char *path, epub_contents_t *out);

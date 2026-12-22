@@ -194,8 +194,22 @@ bool library_get_cover(unsigned i, cover_bitmap_t *out)
 
 void library_sort(library_order_t mode)
 {
-    if (mode != LIBRARY_FILENAME)
-        for (unsigned i = 0; i < count; ++i) ensure_metadata(books[i]);
+    library_sort_progress(mode, NULL);
+}
+
+void library_sort_progress(library_order_t mode, void (*report)(unsigned percent))
+{
+    if (mode != LIBRARY_FILENAME) {
+        unsigned milestone = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            ensure_metadata(books[i]);
+            unsigned percent = (i+1)*100/count;
+            if (report && percent >= milestone) {
+                report(percent);
+                milestone = percent + 5;
+            }
+        }
+    }
     order = mode;
     if (count > 1) qsort(books, count, sizeof(*books), compare);
 }

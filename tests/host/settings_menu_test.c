@@ -104,6 +104,11 @@ int main(void)
     menu_change(&session, OPT_MODE, 10);
     assert(session.menu_refresh == MENU_STANDARD && !menu_limit(&session, 0));
 
+    assert(!session.hide_busy);
+    menu_change(&session, OPT_BUSY, 10);
+    assert(session.hide_busy);
+    menu_change(&session, OPT_BUSY, 10);
+    assert(!session.hide_busy);
     m.option = OPT_CLEAN;
     assert(!menu_confirm(&m, true) && m.confirming && !m.start_selected);
     assert(!menu_confirm(&m, true) && !m.confirming);

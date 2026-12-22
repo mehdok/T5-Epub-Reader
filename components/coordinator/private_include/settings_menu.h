@@ -50,7 +50,7 @@ static inline void menu_move(settings_menu_t *menu, int direction, const reader_
         menu->option = (menu->option + OPTION_COUNT + direction) % OPTION_COUNT;
     } while ((menu->option == OPT_INTERVAL && !menu_limit(s, build_limit)) ||
              (menu->option == OPT_PAGE_INTERVAL && !page_limit(s, build_limit)) ||
-             (!build_limit && (menu->option == OPT_MODE || menu->option == OPT_PAGE_MODE)));
+             (!build_limit && (menu->option == OPT_MODE || menu->option == OPT_PAGE_MODE || menu->option == OPT_BUSY)));
 }
 
 // Back always cancels. A separate select on Start is required to drive the panel.
@@ -84,6 +84,9 @@ static inline void library_change(library_preferences_t *v, unsigned option)
 static inline void menu_change(reader_session_t *s, unsigned option, unsigned build_limit)
 {
     switch (option) {
+    case OPT_BUSY:
+        s->hide_busy = !s->hide_busy;
+        break;
     case OPT_ORIENTATION:
         s->orientation = (s->orientation + 1) % ORIENTATION_COUNT;
         break;

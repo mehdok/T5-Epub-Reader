@@ -104,3 +104,16 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     else layout_library_battery(page, 0);
     return err;
 }
+
+esp_err_t refresh_feedback(refresh_state_t *state, const uint8_t *target)
+{
+    if (!state->known || !state->previous) return ESP_ERR_NOT_SUPPORTED;
+    refresh_action_t action = refresh_plan(&state->mask, state->previous, target, true, false, 0, 1);
+    if (action == REFRESH_SKIP) return ESP_OK;
+    if (action != REFRESH_REGION) return ESP_ERR_NOT_SUPPORTED;
+    esp_err_t err = ui_module_present_fast(state->previous, target, state->mask.rows);
+    if (err == ESP_ERR_NOT_SUPPORTED)
+        err = ui_module_present_masked(target, state->mask.rows, 1);
+    if (err != ESP_OK) state->known = false;
+    return err;
+}
