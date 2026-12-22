@@ -11,6 +11,15 @@
 extern "C" {
 #endif
 
+typedef struct {
+    char title[160], author[96];
+    bool has_cover;
+} epub_metadata_t;
+
+// Pass NULL for image to read only metadata. Otherwise free the returned
+// encoded image after use. A book without a cover returns a NULL image.
+esp_err_t epub_metadata_read(const char *path, epub_metadata_t *metadata, char **image, size_t *bytes);
+
 enum { EPUB_TOC_LIMIT = 512 };
 typedef struct {
     char label[160], fragment[96];

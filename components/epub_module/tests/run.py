@@ -97,6 +97,17 @@ def run_tests(directory):
             archive.writestr("EPUB/ops/nav.xhtml", nav if version == 3 else "<bad")
             archive.writestr("EPUB/ops/index.ncx", ncx)
 
+    for version in (2, 3):
+        props = 'properties="cover-image"' if version == 3 else ''
+        tag = '<meta name="cover" content="art"/>' if version == 2 else ''
+        cover = f'<item id="art" {props} href="../art%20work.jpg" media-type="image/jpeg"/>'
+        opf = package.replace('</metadata>', '<dc:creator>  Ann &amp; Ben </dc:creator>' + tag + '</metadata>')
+        opf = opf.replace('<opf:manifest>', '<opf:manifest>' + cover)
+        path = directory / f"cover{version}.epub"
+        write_fixture(path, zipfile.ZIP_DEFLATED, str(version), chapter, opf)
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr("EPUB/art work.jpg", b"sample")
+
     executable = directory / "test_epub"
     compiler = shlex.split(os.environ.get("CC", "cc"))
     flags = shlex.split(os.environ.get("CFLAGS", ""))
@@ -107,7 +118,8 @@ def run_tests(directory):
         *(COMPONENT / name for name in ("epub_module.c", "epub_contents.c", "epub_zip.c", "epub_xml.c")),
         TESTS / "test_epub.c", "-lz", "-o", executable,
     ], check=True)
-    subprocess.run([executable, stored, deflated, large, bad_crc, traversal, bad_xml, directory / "nav2.epub", directory / "nav3.epub"], check=True)
+    subprocess.run([executable, stored, deflated, large, bad_crc, traversal, bad_xml, directory / "nav2.epub", directory / "nav3.epub",
+                    directory / "cover2.epub", directory / "cover3.epub"], check=True)
 
 
 if __name__ == "__main__":

@@ -258,3 +258,70 @@ esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
     fclose(file);
     return err;
 }
+
+// Library scans only need the OPF. Never load a chapter or a navigation
+// document just to show a title. The second pass resolves EPUB 2 cover IDs.
+typedef struct {
+    epub_metadata_t *metadata;
+    char cover_id[128];
+    epub_span_t cover;
+    bool title, creator;
+} summary_t;
+
+static esp_err_t summary_event(const epub_xml_event_t *e, void *ctx)
+{
+    summary_t *s = ctx;
+    epub_metadata_t *m = s->metadata;
+    if (e->kind == EPUB_XML_TEXT || e->kind == EPUB_XML_CDATA) {
+        if (s->title) append(m->title, sizeof(m->title), e);
+        if (s->creator) append(m->author, sizeof(m->author), e);
+    } else if (e->depth == 2 && epub_xml_name(e->parent, "metadata")) {
+        bool start = e->kind == EPUB_XML_START;
+        if (epub_xml_name(e->name, "title")) s->title = start && !*m->title;
+        if (epub_xml_name(e->name, "creator")) s->creator = start && !*m->author;
+        if (start && epub_xml_name(e->name, "meta") && epub_span_eq(epub_xml_attr(e, "name"), "cover")) {
+            if (epub_xml_unescape(epub_xml_attr(e, "content"), s->cover_id, sizeof(s->cover_id)) != ESP_OK)
+                *s->cover_id = 0;
+        }
+    } else if (e->depth == 2 && e->kind == EPUB_XML_START && epub_xml_name(e->name, "item") &&
+               epub_xml_name(e->parent, "manifest") && token(epub_xml_attr(e, "properties"), "cover-image")) {
+        s->cover = epub_xml_attr(e, "href");
+    }
+    return ESP_OK;
+}
+
+static esp_err_t legacy_cover(const epub_xml_event_t *e, void *ctx)
+{
+    summary_t *s = ctx;
+    if (e->kind == EPUB_XML_START && e->depth == 2 && epub_xml_name(e->name, "item") &&
+        epub_xml_name(e->parent, "manifest") && epub_span_eq(epub_xml_attr(e, "id"), s->cover_id))
+        s->cover = epub_xml_attr(e, "href");
+    return ESP_OK;
+}
+
+esp_err_t epub_metadata_read(const char *path, epub_metadata_t *metadata, char **image, size_t *bytes)
+{
+    if (!path || !metadata || (image && !bytes)) return ESP_ERR_INVALID_ARG;
+    *metadata = (epub_metadata_t){0};
+    if (image) { *image = NULL; *bytes = 0; }
+    FILE *file = fopen(path, "rb");
+    if (!file) return ESP_FAIL;
+    char opf[EPUB_PATH_CAPACITY], cover[EPUB_PATH_CAPACITY], *xml = NULL;
+    size_t size;
+    epub_zip_t zip;
+    summary_t summary = {.metadata = metadata};
+    esp_err_t err = epub_zip_open(&zip, file);
+    if (err == ESP_OK) err = epub_package_read(&zip, opf, &xml, &size);
+    if (err == ESP_OK) err = epub_xml_parse(xml, size, summary_event, &summary);
+    if (err == ESP_OK && !summary.cover.size && *summary.cover_id)
+        err = epub_xml_parse(xml, size, legacy_cover, &summary);
+    metadata->has_cover = err == ESP_OK && summary.cover.size &&
+                          epub_resolve_path(opf, summary.cover, cover) == ESP_OK;
+    free(xml);
+    trim(metadata->title);
+    trim(metadata->author);
+    if (metadata->has_cover && image)
+        err = epub_zip_read(&zip, cover, 2U * 1024 * 1024, image, bytes);
+    fclose(file);
+    return err;
+}

@@ -7,7 +7,7 @@
 
 int main(int argc, char **argv)
 {
-    assert(argc == 9);
+    assert(argc == 11);
     for (int i = 1; i < 3; ++i) {
         char text[100];
         assert(epub_read_chapter(argv[i], 0, text, sizeof(text)) == ESP_OK);
@@ -43,6 +43,18 @@ int main(int argc, char **argv)
     assert(toc.entries[3].offset == UINT32_MAX && toc.entries[4].offset == UINT32_MAX);
     assert(epub_read_indexed(argv[8], 0, text, 5, &toc) == ESP_ERR_INVALID_SIZE);
     assert(toc.entries[1].offset == UINT32_MAX);
+    epub_metadata_t meta;
+    char *image;
+    size_t size;
+    assert(epub_metadata_read(argv[1], &meta, &image, &size) == ESP_OK);
+    assert(!meta.has_cover && !image && !size && !*meta.title);
+    for (int i = 9; i <= 10; ++i) {
+        assert(epub_metadata_read(argv[i], &meta, NULL, NULL) == ESP_OK);
+        assert(meta.has_cover && !strcmp(meta.title, "Wind & Sea") && !strcmp(meta.author, "Ann & Ben"));
+        assert(epub_metadata_read(argv[i], &meta, &image, &size) == ESP_OK);
+        assert(size == 6 && !memcmp(image, "sample", size));
+        free(image);
+    }
     free(text);
     puts("EPUB fixtures passed");
     return 0;
