@@ -6,11 +6,15 @@ unsigned settings_saved_chapter(const char *path);
 location_t settings_load(const char *path);
 esp_err_t settings_save(const char *path, location_t location);
 
+enum { MENU_STANDARD, MENU_REDUCED, MENU_FULL };
+
 typedef struct {
     char path[280];
     uint32_t reading;
     uint32_t resume_on_boot;
     uint32_t sleep_seconds;
+    uint32_t menu_refresh;
+    uint32_t partial_limit; // Zero inherits the build default.
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

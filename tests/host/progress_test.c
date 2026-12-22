@@ -73,10 +73,11 @@ int main(void)
 
     typedef struct {
         uint32_t version, sequence;
-        reader_session_t session;
+        struct { char path[280]; uint32_t reading, resume_on_boot, sleep_seconds; } session;
         uint32_t crc;
     } legacy_record_t;
-    legacy_record_t old = {.version = 1, .sequence = 5, .session = boot};
+    legacy_record_t old = {.version = 1, .sequence = 5};
+    memcpy(&old.session, &boot, sizeof(old.session));
     old.session.sleep_seconds = 120;
     old.crc = esp_rom_crc32_le(0, (const uint8_t *)&old, offsetof(legacy_record_t, crc));
     FILE *legacy = fopen("reader/session.rd1", "wb");
@@ -85,8 +86,27 @@ int main(void)
     boot = settings_load_session();
     assert(boot.sleep_seconds == 10 && !strcmp(boot.path, "other.epub"));
     assert(settings_load(boot.path).offset == 101);
-    boot.sleep_seconds = 120;
+    assert(!boot.menu_refresh && !boot.partial_limit);
+    old.version = 2;
+    old.crc = esp_rom_crc32_le(0, (const uint8_t *)&old, offsetof(legacy_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&old, sizeof(old), 1, legacy) == 1 && !fclose(legacy));
+    boot = settings_load_session();
+    assert(boot.sleep_seconds == 120 && boot.reading && !strcmp(boot.path, "other.epub"));
+    boot.menu_refresh = MENU_REDUCED;
+    boot.partial_limit = 5;
     assert(settings_save_session(&boot) == ESP_OK);
     assert(settings_load_session().sleep_seconds == 120);
-    puts("Idle sleep migration passed");
+    boot = settings_load_session();
+    assert(boot.menu_refresh == MENU_REDUCED && boot.partial_limit == 5);
+    assert(settings_load(boot.path).offset == 101);
+    assert(rename("reader", "backup") == 0);
+    FILE *blocked = fopen("reader", "wb");
+    assert(blocked && !fclose(blocked));
+    boot.menu_refresh = MENU_FULL;
+    assert(settings_save_session(&boot) == ESP_FAIL);
+    assert(remove("reader") == 0 && rename("backup", "reader") == 0);
+    assert(settings_load_session().menu_refresh == MENU_REDUCED);
+    assert(settings_save_session(&boot) == ESP_OK && settings_load_session().menu_refresh == MENU_FULL);
+    puts("Session migration, display preferences and failed save retry passed");
 }

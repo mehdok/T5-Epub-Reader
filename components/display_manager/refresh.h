@@ -30,4 +30,4 @@ typedef struct {
 } refresh_state_t;
 
 esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
-                          uint8_t *page, display_view_t view, unsigned limit);
+                          uint8_t *page, display_view_t view, display_options_t options);

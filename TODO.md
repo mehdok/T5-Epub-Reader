@@ -1,0 +1,43 @@
+# EPUB reader roadmap
+
+## 1. Build the Settings screen
+
+- [x] Design the [interactive Settings preview](docs/settings-preview.html).
+- [x] Implement the preview in ESP-IDF and C. Match the library's portrait layout, battery header and inverted selection. Keep Reading, Display, Power and Done on one screen. Show help for the selected row.
+- [x] Move with wheel Up/Down and press to change a value or run an action. Wrap Up from the first row to Done. Keep IO21 navigation working. Done returns to the previous book or library.
+- [x] Carry over Resume on boot (default On), Idle sleep (10 seconds by default, also 30 seconds, 1, 2, 5 or 10 minutes, and Off) and Sleep now. Preserve the USB host and Wi-Fi exceptions for automatic sleep.
+- [x] Save preferences immediately using the existing microSD session records. Migrate older records without losing the last book, per-book positions or sleep preferences. Show save failures and allow a retry. Never persist one-time actions.
+
+## 2. Add runtime display controls
+
+- [x] Add Menu refresh with Standard (default, four local cleaning cycles), Reduced flash (experimental, one local cycle) and Full (whole screen on each change). Keep book page turns on full refresh initially.
+- [x] Offer Full refresh after 1, 3, 5 or 10 successful partial updates (default 10). In Full mode show Always and skip this row. Define how the saved setting interacts with `CONFIG_READER_PARTIAL_LIMIT`, including builds with partial refresh disabled.
+- [x] Keep the counter across deep sleep. Skip identical frames without incrementing it. After the limit, fully refresh the next changed frame. Reset the counter only after a successful full refresh.
+- [x] Add Refresh now. Force a full clear and redraw of Settings even when the framebuffer is unchanged. Use this first for ordinary ghosting.
+
+## 3. Add manual Deep clean for persistent shadows
+
+- [x] Show a confirmation screen with Cancel selected by default. Explain the flashing, dark and white phases, and the need to keep power connected for at least 30 seconds. Require a separate press to start.
+- [x] Port [LilyGO's screen_repair example](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/examples/screen_repair/screen_repair.ino) through the display task. Clear the full panel, send 20 dark pulses, clear, send 40 white pulses, then clear and power down the panel. Use the example's pulse argument of 50 and 500 ms pause after each pulse.
+- [x] Suspend automatic sleep and prevent queued presses from restarting cleaning. On success redraw Settings and reset the refresh counter. On failure power down the panel, invalidate display history and allow a full redraw. Preserve reading progress throughout.
+
+## 4. Verify on the LilyGO T5 S3
+
+- [x] Test settings migration, save failures, wheel navigation, cleanup cancellation, forced refresh of identical pixels and counter boundaries in host tests.
+- [ ] Compare Standard, Reduced flash and Full on the same two books. Log `panel_us`, count flashes and check both highlighted rows and unchanged areas for shadows. Verify ten partial updates followed by a full refresh on change eleven.
+- [ ] Check the original deep-sleep and flashing issue. With an awake Mac connected, wait past the timeout and flash again. Unplug USB on battery, verify a fresh idle countdown, then wake with Up or IO21. Verify Sleep now still works on USB.
+- [ ] Test both cleaning actions on the panel. Check recovery after sleep and confirm that the selected book and saved reading position survive.
+
+## 5. Library, reading and future experiments
+
+- [ ] Review storage needs before adding a database. The reader currently uses FAT32 microSD for EPUBs, session settings and per-book checkpoints. Decide whether title and chapter lookup need a metadata cache.
+- [ ] Show EPUB metadata titles in the library. Fall back to cleaned filenames when titles are missing or invalid.
+- [ ] Add a selectable table of contents using EPUB 3 navigation and EPUB 2 NCX. Support wheel selection, jumps to chapter anchors and a return to the book.
+- [ ] Prototype Fast differential refresh for black-and-white menu changes. Test antialiased text, latency and ghosting before offering it in Settings or using it for page turns.
+- [ ] Add font size, font family, line spacing, page margins and screen orientation. Preserve the reading location when repaginating.
+- [ ] Add reading progress display options and battery voltage information.
+
+
+
+
+-[ ] book cover and title

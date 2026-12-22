@@ -1,0 +1,17 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+enum {
+    OPT_RESUME, OPT_MODE, OPT_INTERVAL, OPT_REFRESH, OPT_CLEAN,
+    OPT_TIMEOUT, OPT_SLEEP, OPT_DONE, OPTION_COUNT
+};
+
+typedef struct {
+    unsigned focus;
+    const char *values[OPTION_COUNT];
+    const char *help;
+    bool confirming, start_selected;
+} settings_layout_t;
+
+void layout_settings(uint8_t *pixels, const settings_layout_t *view);

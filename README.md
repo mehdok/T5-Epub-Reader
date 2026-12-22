@@ -65,16 +65,22 @@ The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the p
 
 Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or return to the library. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
 
-## Resume and sleep settings
+## Settings
 
-Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Changes save immediately to the inserted card.
+Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Changes save immediately to the inserted card. If saving fails, choose Done to retry or use Back to leave with changes still pending. [Settings preview](docs/settings-screen.png) · [Cleanup confirmation](docs/deep-clean-screen.png)
 
 | Setting | Default | Behaviour |
 |---|---|---|
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
+| Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one experimental cycle) and Full (full redraw for every change). Book turns still use a full refresh. |
+| Full refresh after | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
+| Refresh now | | Force a full clear and redraw of Settings, even when nothing changed. Try this first for shadows. |
+| Deep clean | | Open a confirmation screen with Cancel selected. Move to Start deep clean and press again to run it. |
 | Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode and an active USB host pause automatic sleep. |
 | Sleep now | | Return to the underlying reading page or library and enter deep sleep immediately. |
 | Done | | Return without sleeping. |
+
+Deep clean follows [LilyGO’s screen repair example](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/examples/screen_repair/screen_repair.ino). The screen flashes, goes dark, then turns white. Keep the reader powered for at least 30 seconds and wait for Settings to return. Automatic sleep pauses during cleaning. The reader discards queued button presses and resets the partial update count after a successful full redraw. Cleaning may reduce persistent shadows.
 
 With a USB data connection to an awake computer, the reader stays available for flashing even when the serial monitor is closed. Disconnecting starts a fresh idle interval within half a second. A power-only charger or a suspended USB host can allow sleep. **Sleep now** still works while connected. If the reader is already asleep, wake it with Up or IO21 to restore USB.
 
@@ -90,9 +96,9 @@ The coordinator stages chapter changes in a second buffer and keeps previous, cu
 
 ### Regional refresh
 
-The library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
+In Standard and Reduced flash modes the library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
 
-In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default of 10 is a starting point for testing. Set it to 0 for full refreshes only. The counter survives deep sleep when the retained screen matches. A full refresh resets it.
+In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default is 10. The saved interval overrides a nonzero build default. Set it to 0 to enforce full refreshes and skip both refresh preferences in Settings. The counter survives deep sleep when the retained screen matches. A full refresh resets it.
 
 To check the panel with two books, alternate between their titles eleven times. Watch the two highlighted rows for remnants and the unchanged header and toolbar for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
 

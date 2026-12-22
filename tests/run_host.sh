@@ -35,3 +35,10 @@ compile -Itests/host -Icomponents/coordinator/private_include -Icomponents/displ
 cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Icomponents/coordinator/private_include tests/host/idle_sleep_test.c -o "$tmp/idle_sleep"
 "$tmp/idle_sleep"
+compile -Itests/host -Icomponents/coordinator/private_include -Icomponents/app_types/include \
+    -Icomponents/settings/include tests/host/settings_menu_test.c -o "$tmp/menu"
+"$tmp/menu"
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Itests/host -Icomponents/ui_module -Icomponents/epd_driver/include \
+    tests/host/screen_clean_test.c -o "$tmp/clean"
+"$tmp/clean"

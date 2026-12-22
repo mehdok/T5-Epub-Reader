@@ -1,5 +1,6 @@
 #include "layout_module.h"
 #include "library_layout.h"
+#include "settings_layout.h"
 #include <stdio.h>
 #include <strings.h>
 
@@ -360,10 +361,10 @@ static void book_name(uint8_t *p, const char *name, int baseline)
     draw_line(p, line, 102, baseline);
 }
 
-static void library_heading(uint8_t *p)
+static void heading(uint8_t *p, const char *title)
 {
     int x = MARGIN;
-    for (const char *s = "Library"; *s; ) {
+    for (const char *s = title; *s; ) {
         const glyph_t *g = next_glyph(&s);
         draw_glyph(p, g, x, 74, 2);
         x += 2 * g->advance;
@@ -373,7 +374,7 @@ static void library_heading(uint8_t *p)
 void layout_library(uint8_t *p, const library_layout_t *v)
 {
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
-    library_heading(p);
+    heading(p, "Library");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     char label[48];
     if (v->missing) strcpy(label, "microSD unavailable");
@@ -421,4 +422,58 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     }
     ink(p, MARGIN, 892, TEXT_WIDTH, 2);
     centered(p, "Up / Down     Press to select", 270, 940);
+}
+
+static void settings_row(uint8_t *p, int y, const char *name, const char *value, bool selected)
+{
+    line_t right = measure_line(value, TEXT_WIDTH);
+    draw_line(p, right, 492 - right.width, y + 39);
+    draw_line(p, measure_line(name, 432 - right.width), 48, y + 39);
+    if (selected) highlight(p, MARGIN, y, TEXT_WIDTH, 58);
+    ink(p, MARGIN, y + 58, TEXT_WIDTH, 1);
+}
+
+static void settings_text(uint8_t *p, const char *text, int y, int bottom)
+{
+    while (*text && y <= bottom) {
+        line_t line = measure_line(text, TEXT_WIDTH);
+        draw_line(p, line, MARGIN, y);
+        text = line.next;
+        y += 36 + line.paragraph_gap;
+    }
+}
+
+void layout_settings(uint8_t *p, const settings_layout_t *view)
+{
+    static const char *const labels[] = {
+        "Resume on boot", "Menu refresh", "Full refresh after", "Refresh now",
+        "Deep clean", "Idle sleep", "Sleep now", "Done"
+    };
+    memset(p, 0xff, LAYOUT_PAGE_BYTES);
+    heading(p, view->confirming ? "Deep clean" : "Settings");
+    ink(p, MARGIN, 100, TEXT_WIDTH, 4);
+    if (view->confirming) {
+        settings_text(p, "Still seeing shadows after a full refresh?\n\n"
+                      "The screen will flash, stay dark, then turn white. Allow at least 30 seconds.\n\n"
+                      "Keep the reader powered until Settings returns. Your books and saved places will stay intact.",
+                      165, 618);
+        settings_row(p, 650, "Cancel", ">", !view->start_selected);
+        settings_row(p, 716, "Start deep clean", ">", view->start_selected);
+    } else {
+        int y = 110;
+        for (unsigned i = 0; i < OPTION_COUNT; ++i) {
+            const char *group = i == OPT_RESUME ? "READING" : i == OPT_MODE ? "DISPLAY" :
+                                i == OPT_TIMEOUT ? "POWER" : NULL;
+            if (group) {
+                draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 40);
+                y += 54;
+            }
+            settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+            y += 60;
+        }
+        settings_text(p, view->help, 796, 878);
+    }
+    ink(p, MARGIN, 898, TEXT_WIDTH, 2);
+    centered(p, !view->confirming && view->values[view->focus] ?
+             "Up / Down    Press to change" : "Up / Down    Press to select", 270, 940);
 }

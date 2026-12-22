@@ -12,7 +12,7 @@
 #include "freertos/task.h"
 #include <inttypes.h>
 
-typedef struct { unsigned slot; int64_t accepted; display_view_t view; } job_t;
+typedef struct { unsigned slot; int64_t accepted; display_view_t view; display_options_t options; } job_t;
 static QueueHandle_t jobs, results;
 static uint8_t *slots[3];
 
@@ -26,7 +26,7 @@ static void present_task(void *arg)
     while (xQueueReceive(jobs, &job, portMAX_DELAY)) {
         int64_t start = esp_timer_get_time();
         esp_err_t err = refresh_present(&state, &retained, slots[job.slot], job.view,
-                                        CONFIG_READER_PARTIAL_LIMIT);
+                                        job.options);
         if (state.partial_error != ESP_OK)
             ESP_LOGW("display", "Partial failed (%s), attempted full recovery",
                      esp_err_to_name(state.partial_error));
@@ -61,12 +61,13 @@ uint8_t *display_manager_slot(unsigned index)
 
 void display_manager_submit(unsigned index, int64_t accepted_us)
 {
-    display_manager_submit_view(index, accepted_us, DISPLAY_PAGE);
+    display_manager_submit_view(index, accepted_us, DISPLAY_PAGE, (display_options_t){0});
 }
 
-void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view)
+void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view,
+                                 display_options_t options)
 {
-    job_t job = {index, accepted_us, view};
+    job_t job = {index, accepted_us, view, options};
     xQueueSend(jobs, &job, portMAX_DELAY);
 }
 

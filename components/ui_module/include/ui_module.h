@@ -20,4 +20,7 @@ esp_err_t ui_module_init(void);
 esp_err_t ui_module_present(const uint8_t *pixels);
 
 /** One 64-bit mask per native row, bit 0 selects pixels 0..15. */
-esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows);
+esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows, unsigned cycles);
+
+// Blocking, display task only. The caller must redraw after cleaning.
+esp_err_t ui_module_deep_clean(void);

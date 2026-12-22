@@ -38,26 +38,34 @@ static refresh_action_t refresh_plan(refresh_mask_t *mask, const uint8_t *previo
 }
 
 esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
-                          uint8_t *page, display_view_t view, unsigned limit)
+                          uint8_t *page, display_view_t view, display_options_t options)
 {
+    state->partial_error = ESP_OK;
+    if (options.action != DISPLAY_AUTO) {
+        state->known = state->waking = record->valid = false;
+        state->action = REFRESH_FULL;
+        if (options.action == DISPLAY_CLEAN) {
+            esp_err_t err = ui_module_deep_clean();
+            if (err != ESP_OK) return err;
+        }
+    }
     // Hash the unmodified cache slot. Restore the exact battery overlay on
     // wake so the reconstructed history matches the physical panel.
     uint32_t crc = esp_rom_crc32_le(0, page, UI_NATIVE_PAGE_BYTES);
     bool reuse = state->waking && record->valid && crc == record->crc && view == record->view;
     state->waking = false;
     int mv = reuse ? record->mv : battery_module_read_mv();
-    void (*battery)(uint8_t *, int) = view == DISPLAY_LIBRARY ? layout_library_battery : layout_battery;
+    void (*battery)(uint8_t *, int) = view == DISPLAY_PAGE ? layout_battery : layout_library_battery;
     battery(page, mv);
     bool regional = view != DISPLAY_PAGE && view == record->view;
     state->action = reuse ? REFRESH_SKIP :
         refresh_plan(&state->mask, state->known ? state->previous : NULL, page,
-                     regional, record->count, limit);
-    state->partial_error = ESP_OK;
+                     regional, record->count, options.limit);
     esp_err_t err = ESP_OK;
     if (state->action != REFRESH_SKIP) {
         record->valid = false;
         if (state->action == REFRESH_REGION) {
-            state->partial_error = ui_module_present_masked(page, state->mask.rows);
+            state->partial_error = ui_module_present_masked(page, state->mask.rows, options.reduced ? 1 : 4);
             if (state->partial_error != ESP_OK) state->action = REFRESH_FULL;
         }
         if (state->action == REFRESH_FULL) err = ui_module_present(page);

@@ -4,8 +4,11 @@
 #include <stddef.h>
 
 #include "epd_driver.h"
+#include "screen_clean.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "ui_module";
 static bool initialized;
@@ -37,10 +40,10 @@ esp_err_t ui_module_init(void)
 
 esp_err_t ui_module_present(const uint8_t *pixels)
 {
-    return ui_module_present_masked(pixels, NULL);
+    return ui_module_present_masked(pixels, NULL, 4);
 }
 
-esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows)
+esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows, unsigned cycles)
 {
     if (pixels == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -55,7 +58,7 @@ esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows)
     const int64_t started_us = esp_timer_get_time();
     epd_poweron();
     const int64_t powered_on_us = esp_timer_get_time();
-    esp_err_t err = rows ? epd_clear_masked(rows) : epd_clear();
+    esp_err_t err = rows ? epd_clear_masked(rows, cycles) : epd_clear();
     const int64_t cleared_us = esp_timer_get_time();
     if (err == ESP_OK) {
         err = rows ? epd_draw_masked(pixels, rows, record_transfer_done)
@@ -77,4 +80,18 @@ esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows)
         return err;
     }
     return transfer_completed ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+static void wait_ms(unsigned ms)
+{
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+esp_err_t ui_module_deep_clean(void)
+{
+    if (!initialized) return ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG, "Starting full-screen deep clean");
+    esp_err_t err = screen_clean(wait_ms);
+    ESP_LOGI(TAG, "Deep clean result=%s", esp_err_to_name(err));
+    return err;
 }

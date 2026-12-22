@@ -1,0 +1,58 @@
+#pragma once
+#include "settings_layout.h"
+#include "settings.h"
+
+typedef struct {
+    unsigned option;
+    bool confirming, start_selected;
+} settings_menu_t;
+
+static inline unsigned menu_limit(const reader_session_t *s, unsigned build_limit)
+{
+    if (!build_limit || s->menu_refresh == MENU_FULL) return 0;
+    return s->partial_limit ? s->partial_limit : build_limit;
+}
+
+static inline void menu_move(settings_menu_t *menu, int direction, bool enabled, unsigned limit)
+{
+    if (menu->confirming) {
+        menu->start_selected = !menu->start_selected;
+        return;
+    }
+    do {
+        menu->option = (menu->option + OPTION_COUNT + direction) % OPTION_COUNT;
+    } while ((menu->option == OPT_INTERVAL && !limit) || (menu->option == OPT_MODE && !enabled));
+}
+
+// Back always cancels. A separate select on Start is required to drive the panel.
+static inline bool menu_confirm(settings_menu_t *menu, bool select)
+{
+    bool start = menu->confirming && menu->start_selected && select;
+    menu->confirming = !menu->confirming && select;
+    menu->start_selected = false;
+    return start;
+}
+
+static inline void menu_change(reader_session_t *s, unsigned option, unsigned build_limit)
+{
+    switch (option) {
+    case OPT_RESUME:
+        s->resume_on_boot = !s->resume_on_boot;
+        break;
+    case OPT_MODE:
+        if (build_limit) s->menu_refresh = (s->menu_refresh + 1) % (MENU_FULL + 1);
+        break;
+    case OPT_INTERVAL: {
+        unsigned n = menu_limit(s, build_limit);
+        if (n) s->partial_limit = n == 10 ? 5 : n == 5 ? 3 : n == 3 ? 1 : 10;
+        break;
+    }
+    case OPT_TIMEOUT: {
+        static const unsigned choices[] = {0, 10, 30, 60, 120, 300, 600};
+        unsigned i = 0;
+        while (i < sizeof(choices) / sizeof(*choices) && choices[i] <= s->sleep_seconds) ++i;
+        s->sleep_seconds = choices[i % (sizeof(choices) / sizeof(*choices))];
+        break;
+    }
+    }
+}

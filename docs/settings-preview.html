@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · T5 reader preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e6e5df;color:#19201e;font:16px/1.5 system-ui,sans-serif}
+main{display:flex;align-items:center;justify-content:center;gap:6vw;min-height:100vh;padding:20px}
+#panel{width:min(540px,48vw,49vh);container-type:inline-size;box-shadow:0 12px 38px #19191624}
+#screen{background:white;color:black;aspect-ratio:9/16;padding:6cqw;display:flex;flex-direction:column;font:5cqw/1.2 Georgia,serif}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between}
+header{height:13cqw;padding-bottom:3cqw;border-bottom:.65cqw solid}
+h1{font:normal 9.5cqw Georgia,serif;margin:0;letter-spacing:-.3cqw}
+svg{width:8.2cqw;height:4.5cqw}
+h2{font:700 3.5cqw Arial,sans-serif;letter-spacing:.42cqw;margin:4cqw 0 1.5cqw}
+button{color:inherit;background:transparent;font:inherit;cursor:pointer;border:none}
+.row{width:100%;height:11cqw;border-bottom:.22cqw solid black;padding:0 2cqw;text-align:left}
+.row span+span{font:4.45cqw Arial,sans-serif}
+.row.active{background:black;color:white}
+footer{margin-top:auto;border-top:.45cqw solid;padding-top:3cqw;justify-content:center;font:4.3cqw Arial,sans-serif}
+#help{margin:4cqw 1cqw 2cqw;line-height:1.28;font-size:4.4cqw}
+.warning{margin:9cqw 0 10cqw;line-height:1.44}
+aside{max-width:316px}
+aside h3{font:normal 36px Georgia;margin:10px 0}
+small{font-size:12px;letter-spacing:2px;font-weight:bold}
+nav{display:flex;gap:6px;margin:18px 0}
+nav button{flex:1;background:white;border:1px solid #8a908b;padding:10px;border-radius:6px}
+nav button:nth-child(2){background:#19201e;color:white}
+#status{min-height:4.5em}
+a{color:inherit}
+@media(max-width:750px){main{flex-direction:column;padding:12px;gap:10px}#panel{width:min(95vw,43vh)}aside{width:100%}aside h3,small,aside>p:first-of-type{display:none}nav{margin:4px 0}}
+</style>
+<main>
+<section id="panel" aria-label="540 by 960 e-paper preview"><div id="screen"></div></section>
+<aside>
+<small>T5 / DESIGN PREVIEW</small>
+<h3>Settings</h3>
+<p>Use ↑ and ↓ to move and Enter to press the wheel. You can also click a row. Press Up from the first row to reach Done.</p>
+<nav><button id="up">↑ Up</button><button id="press">Press</button><button id="down">↓ Down</button></nav>
+<p id="status" role="status">Changes apply only to this preview. Reload to reset.</p>
+<p>The <a href="https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/examples/screen_repair/screen_repair.ino">LilyGO cleaning sequence</a> is simulated without flashing the browser.</p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const preferences=[
+ {section:'Reading',name:'Resume on boot',values:['On','Off'],help:'Open the last book on startup. Each book keeps its place either way.'},
+ {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Full'],help:'Standard uses four local cleaning cycles. Book pages still refresh fully.'},
+ {name:'Full refresh after',values:['10 updates','5 updates','3 updates','1 update'],help:'Clear the whole screen on the next change after this many partial updates.'},
+ {name:'Refresh now',help:'Clear the whole screen once and redraw Settings.'},
+ {name:'Deep clean',help:'For persistent shadows. Review the cleaning steps before starting.'},
+ {section:'Power',name:'Idle sleep',values:['10 sec','30 sec','1 min','2 min','5 min','10 min','Off'],help:'Automatic sleep pauses during Wi-Fi transfers and while a USB host is active.'},
+ {name:'Sleep now',help:'Return to your book or library and sleep, even when connected to USB.'},
+ {name:'Done',help:'Return to your book or library. Changes save automatically.'}
+];
+const choices=preferences.map(()=>0);
+let selected=0,confirming=false;
+const actions=[{name:'Cancel'},{name:'Start deep clean'}];
+const list=()=>confirming?actions:preferences;
+const disabled=i=>!confirming && i===2 && choices[1]===2;
+function move(delta){
+ const count=list().length;
+ do{selected=(selected+count+delta)%count}while(disabled(selected));
+ render();
+}
+function render(){
+ let html='<header><h1>'+(confirming?'Deep clean':'Settings')+'</h1><svg viewBox="0 0 44 24" aria-label="Sample battery level"><path d="M1 2H39V22H1ZM41 8V16" stroke="black" stroke-width="2" fill="none"/><path d="M6 12H12M15 12H21M24 12H30" stroke="black" stroke-width="12"/></svg></header>';
+ if(confirming)html+='<div class="warning">Still seeing shadows after a full refresh?<p>The whole screen will flash, stay dark, then turn white. Allow at least 30 seconds.</p><p>Keep the reader powered until Settings returns. Your books and reading positions stay saved.</p></div>';
+ list().forEach((row,i)=>{
+  if(row.section)html+='<h2>'+row.section.toUpperCase()+'</h2>';
+  const value=disabled(i)?'Always':row.values?row.values[choices[i]]:'›';
+  html+='<button class="row '+(selected===i?'active':'')+'" data-index="'+i+'" '+(disabled(i)?'disabled':'')+'><span>'+row.name+'</span><span>'+value+'</span></button>';
+ });
+ let help=list()[selected].help;
+ if(!confirming && selected===1)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Clear and redraw the whole screen for each menu change.'][choices[1]];
+ if(help)html+='<div id="help">'+help+'</div>';
+ $('screen').innerHTML=html+'<footer>Up / Down &nbsp; · &nbsp; Press to '+(list()[selected].values?'change':'select')+'</footer>';
+}
+function activate(){
+ const item=list()[selected];
+ let note='';
+ if(confirming){
+  note=selected?'Simulated deep clean complete. The partial refresh counter resets.':'Cancelled. No cleaning performed.';
+  confirming=false;selected=4;
+ }else if(item.values){
+  choices[selected]=(choices[selected]+1)%item.values.length;
+  note=item.name+' · '+item.values[choices[selected]];
+ }else if(selected===4){
+  confirming=true;selected=0;note='Confirm or cancel with the wheel.';
+ }else if(selected===3)note='Simulated full refresh. The partial refresh counter resets.';
+ else if(selected===6)note='The reader would return to the previous view and enter deep sleep.';
+ else note='The reader would return to the previous view with your settings saved.';
+ $('status').textContent=note;
+ render();
+}
+$('screen').onclick=e=>{
+ const b=e.target.closest('button');
+ if(!b||b.disabled)return;
+ selected=Number(b.dataset.index);activate();
+};
+$('up').onclick=()=>move(-1);$('press').onclick=activate;$('down').onclick=()=>move(1);
+document.onkeydown=e=>{
+ if(!['ArrowUp','ArrowDown','Enter'].includes(e.key))return;
+ e.preventDefault();
+ if(e.key==='Enter'){if(!e.repeat)activate()}else move(e.key==='ArrowUp'?-1:1);
+};
+render();
+</script>
+</html>

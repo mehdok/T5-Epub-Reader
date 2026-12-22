@@ -247,10 +247,10 @@ static esp_err_t push_masked(const uint64_t *rows, uint8_t drive)
     return epd_end_frame();
 }
 
-esp_err_t epd_clear_masked(const uint64_t *rows)
+esp_err_t epd_clear_masked(const uint64_t *rows, unsigned cycles)
 {
-    if (!rows) return ESP_ERR_INVALID_ARG;
-    for (unsigned cycle = 0; cycle < 4; ++cycle) {
+    if (!rows || (cycles != 1 && cycles != 4)) return ESP_ERR_INVALID_ARG;
+    for (unsigned cycle = 0; cycle < cycles; ++cycle) {
         for (unsigned phase = 0; phase < 8; ++phase) {
             esp_err_t err = push_masked(rows, phase < 4 ? DARK_BYTE : CLEAR_BYTE);
             if (err != ESP_OK) return err;

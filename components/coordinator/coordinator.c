@@ -11,6 +11,7 @@
 #include "library_nav.h"
 #include "esp_attr.h"
 #include "settings.h"
+#include "settings_menu.h"
 #include "storage_module.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -33,8 +34,7 @@ static bool loaded[BOOK_LIMIT];
 static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
-static unsigned option;
-enum { OPT_RESUME, OPT_TIMEOUT, OPT_SLEEP, OPT_DONE, OPTION_COUNT };
+static settings_menu_t controls;
 _Static_assert(sizeof(session.path) >= BOOK_PATH_SIZE, "Session must fit library paths");
 static location_t shown;
 static char progress_path[BOOK_PATH_SIZE];
@@ -86,19 +86,21 @@ static void remember_view(void)
     checkpoint();
 }
 
-static bool show_message(const char *text, const char *footer, int64_t start, display_view_t view)
+static display_options_t display_options(display_action_t action)
+{
+    return (display_options_t){
+        .limit = menu_limit(&session, CONFIG_READER_PARTIAL_LIMIT),
+        .reduced = session.menu_refresh == MENU_REDUCED,
+        .action = action,
+    };
+}
+
+static void message(const char *text, const char *footer, int64_t start)
 {
     memset(cached, 0, sizeof(cached));
     layout_page(display_manager_slot(0), text, 0, footer);
-    display_manager_submit_view(0, start, view);
-    esp_err_t result = display_manager_wait();
-    ESP_ERROR_CHECK_WITHOUT_ABORT(result);
-    return result == ESP_OK;
-}
-
-static bool message(const char *text, const char *footer, int64_t start)
-{
-    return show_message(text, footer, start, DISPLAY_PAGE);
+    display_manager_submit(0, start);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
 }
 
 static void show_library(int64_t start)
@@ -119,7 +121,7 @@ static void show_library(int64_t start)
         view.chapters[row] = chapters[i];
     }
     layout_library(display_manager_slot(0), &view);
-    display_manager_submit_view(0, start, DISPLAY_LIBRARY);
+    display_manager_submit_view(0, start, DISPLAY_LIBRARY, display_options(DISPLAY_AUTO));
     esp_err_t result = display_manager_wait();
     ESP_ERROR_CHECK_WITHOUT_ABORT(result);
     if (result == ESP_OK) remember_view();
@@ -196,19 +198,67 @@ static void scan(int64_t start, bool boot)
     show_library(start);
 }
 
-static void show_settings(int64_t start)
+static esp_err_t render_settings(int64_t start, display_action_t action, const char *notice)
+{
+    static const char *const modes[] = {"Standard", "Reduced flash", "Full"};
+    static const char *const help[] = {
+        "Open the last book on startup. Each book keeps its place.",
+        "Standard uses four local cleaning cycles. Book pages refresh fully.",
+        "After this many partial updates the next change clears the screen.",
+        "Clear the entire screen once and redraw Settings.",
+        "For persistent shadows. Review the steps before starting.",
+        "An active USB host or Wi-Fi transfer pauses automatic sleep.",
+        "Sleep immediately, even when connected to your computer.",
+        "Return to the previous screen. Changes save automatically."
+    };
+    display_options_t options = display_options(action);
+    char timeout[24] = "Off", interval[24] = "Always";
+    unsigned seconds = session.sleep_seconds;
+    if (seconds && seconds % 60 == 0) snprintf(timeout, sizeof(timeout), "%u min", seconds / 60);
+    else if (seconds) snprintf(timeout, sizeof(timeout), "%u sec", seconds);
+    if (options.limit) snprintf(interval, sizeof(interval), "%u update%s", options.limit,
+                                options.limit == 1 ? "" : "s");
+    settings_layout_t view = {
+        .focus = controls.option,
+        .values = {
+            [OPT_RESUME] = session.resume_on_boot ? "On" : "Off",
+            [OPT_MODE] = options.limit ? modes[session.menu_refresh] : "Full",
+            [OPT_INTERVAL] = interval, [OPT_TIMEOUT] = timeout,
+        },
+        .confirming = controls.confirming, .start_selected = controls.start_selected,
+        .help = help[controls.option],
+    };
+    if (controls.option == OPT_MODE && session.menu_refresh == MENU_REDUCED)
+        view.help = "One local cleaning cycle. Less flashing may leave shadows.";
+    if (controls.option == OPT_MODE && !options.limit)
+        view.help = "Clear the whole screen on every menu change.";
+    if (pending_session || pending_progress)
+        view.help = "Save failed. Done retries. Hold Back to exit without saving.";
+    if (notice) view.help = notice;
+    memset(cached, 0, sizeof(cached));
+    layout_settings(display_manager_slot(0), &view);
+    display_manager_submit_view(0, start, DISPLAY_SETTINGS, options);
+    return display_manager_wait();
+}
+
+static void show_settings(int64_t start, display_action_t action)
+{
+    esp_err_t err = render_settings(start, action, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Settings display failed: %s", esp_err_to_name(err));
+        controls.confirming = controls.start_selected = false;
+        ESP_ERROR_CHECK_WITHOUT_ABORT(render_settings(esp_timer_get_time(), DISPLAY_FORCE,
+            action == DISPLAY_CLEAN ? "Cleaning failed. Try Refresh now." : "Display error. Please retry."));
+    }
+    // Discard input queued during long cleaning or a confirmation redraw.
+    if (action == DISPLAY_CLEAN || controls.confirming || err != ESP_OK) xQueueReset(events);
+}
+
+static void open_settings(int64_t start)
 {
     menu = true;
-    char timeout[24], text[384];
-    if (session.sleep_seconds) snprintf(timeout, sizeof(timeout), "%u seconds", (unsigned)session.sleep_seconds);
-    else strcpy(timeout, "Off");
-    snprintf(text, sizeof(text),
-             "Settings\n\n%s Resume on boot: %s\n%s Idle sleep: %s\n%s Sleep now\n%s Done"
-             "\n\nWheel: move, press to select.\nIO21: tap to move, hold 1.5s to select.\nHold 2s to go back.",
-             option == OPT_RESUME ? ">" : " ", session.resume_on_boot ? "On" : "Off",
-             option == OPT_TIMEOUT ? ">" : " ", timeout,
-             option == OPT_SLEEP ? ">" : " ", option == OPT_DONE ? ">" : " ");
-    show_message(text, pending_session || pending_progress ? "Save failed" : "Settings", start, DISPLAY_SETTINGS);
+    controls = (settings_menu_t){.option = OPT_RESUME};
+    show_settings(start, DISPLAY_AUTO);
 }
 
 static void close_settings(int64_t start)
@@ -246,26 +296,32 @@ static void enter_sleep(bool manual)
 
 static void handle_settings(app_event_t e)
 {
+    display_action_t action = DISPLAY_AUTO;
     if (e.key == KEY_NEXT || e.key == KEY_PREV) {
-        option = (option + (e.key == KEY_NEXT ? 1 : OPTION_COUNT - 1)) % OPTION_COUNT;
-    } else if (e.key != KEY_SELECT || option == OPT_DONE) {
+        menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, CONFIG_READER_PARTIAL_LIMIT != 0,
+                  menu_limit(&session, CONFIG_READER_PARTIAL_LIMIT));
+    } else if (controls.confirming) {
+        if (menu_confirm(&controls, e.key == KEY_SELECT)) action = DISPLAY_CLEAN;
+    } else if (e.key != KEY_SELECT || controls.option == OPT_DONE) {
+        if (!checkpoint() && e.key == KEY_SELECT) {
+            show_settings(e.accepted_us, DISPLAY_AUTO);
+            return;
+        }
         close_settings(e.accepted_us);
         return;
-    } else if (option == OPT_SLEEP) {
+    } else if (controls.option == OPT_SLEEP) {
         enter_sleep(true);
         return;
+    } else if (controls.option == OPT_CLEAN) {
+        menu_confirm(&controls, true);
+    } else if (controls.option == OPT_REFRESH) {
+        action = DISPLAY_FORCE;
     } else {
-        if (option == OPT_RESUME) session.resume_on_boot = !session.resume_on_boot;
-        else {
-            static const unsigned choices[] = {0, 10, 30, 60, 120, 300, 600};
-            unsigned i = 0;
-            while (i < sizeof(choices) / sizeof(*choices) && choices[i] <= session.sleep_seconds) ++i;
-            session.sleep_seconds = choices[i % (sizeof(choices) / sizeof(*choices))];
-        }
+        menu_change(&session, controls.option, CONFIG_READER_PARTIAL_LIMIT);
         pending_session = true;
         checkpoint();
     }
-    show_settings(e.accepted_us);
+    show_settings(e.accepted_us, action);
 }
 
 static void start_sharing(int64_t start)
@@ -308,8 +364,7 @@ static void handle(app_event_t e)
         return;
     }
     if (e.key == KEY_SETTINGS) {
-        option = OPT_RESUME;
-        show_settings(e.accepted_us);
+        open_settings(e.accepted_us);
         return;
     }
     if (!reading && e.key == KEY_WEB) {
@@ -343,8 +398,7 @@ static void handle(app_event_t e)
     } else if (focus == LIB_WIFI) {
         start_sharing(e.accepted_us);
     } else if (focus == LIB_SETTINGS) {
-        option = OPT_RESUME;
-        show_settings(e.accepted_us);
+        open_settings(e.accepted_us);
     } else if (focus == LIB_NEXT || focus == LIB_PREVIOUS) {
         selected = focus == LIB_NEXT ? first + LIBRARY_ROWS : first - LIBRARY_ROWS;
         focus = 0;

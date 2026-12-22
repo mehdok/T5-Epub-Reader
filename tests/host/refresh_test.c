@@ -2,6 +2,7 @@
 #include "epd_mask.h"
 #include "layout_module.h"
 #include "library_nav.h"
+#include "settings_layout.h"
 #include "battery_module.h"
 #include <assert.h>
 #include <stdio.h>
@@ -10,7 +11,8 @@
 static uint8_t page[UI_NATIVE_PAGE_BYTES], history[UI_NATIVE_PAGE_BYTES], physical[UI_NATIVE_PAGE_BYTES];
 static int mv = 3800;
 static bool fail_full, fail_partial;
-static unsigned partial_calls, full_calls;
+static unsigned partial_calls, full_calls, last_cycles, cleans;
+esp_err_t ui_module_deep_clean(void) { ++cleans; return fail_full ? ESP_FAIL : ESP_OK; }
 static refresh_state_t state = {.previous = history};
 static refresh_record_t record;
 
@@ -24,8 +26,9 @@ esp_err_t ui_module_present(const uint8_t *pixels)
     return ESP_OK;
 }
 
-esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows)
+esp_err_t ui_module_present_masked(const uint8_t *pixels, const uint64_t *rows, unsigned cycles)
 {
+    last_cycles = cycles;
     ++partial_calls;
     if (fail_partial) return ESP_FAIL;
     for (unsigned y = 0; y < UI_NATIVE_HEIGHT; ++y) {
@@ -48,7 +51,7 @@ static void show(display_view_t view, unsigned limit, refresh_action_t expected)
     static uint8_t original[UI_NATIVE_PAGE_BYTES];
     memcpy(original, page, sizeof(page));
     unsigned before = partial_calls + full_calls;
-    assert(refresh_present(&state, &record, page, view, limit) == ESP_OK);
+    assert(refresh_present(&state, &record, page, view, (display_options_t){.limit=limit}) == ESP_OK);
     assert(record.valid && state.action == expected);
     assert(!memcmp(original, page, sizeof(page)));
     if (state.known) assert(!memcmp(history, physical, sizeof(history)));
@@ -65,6 +68,7 @@ int main(void)
     assert(view.focus == 1);
     layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_REGION);
+    assert(last_cycles == 4);
     // A row selection leaves the header, toolbar and all other rows alone.
     for (unsigned y = 0; y < UI_NATIVE_HEIGHT; ++y)
         assert(!(state.mask.rows[y] & ~(((UINT64_C(1) << 50) - 1) ^ ((UINT64_C(1) << 35) - 1))));
@@ -95,10 +99,10 @@ int main(void)
     assert(record.count == 0);
     page[0] ^= 1;
     show(DISPLAY_LIBRARY, 0, REFRESH_FULL);
-    layout_page(page, "Settings", 0, "Settings");
+    layout_settings(page, &(settings_layout_t){.help="Toggle resume", .values={[OPT_RESUME]="On"}});
     show(DISPLAY_SETTINGS, 10, REFRESH_FULL);
     memset(page, 0, sizeof(page));
-    layout_battery(page, 0);
+    layout_library_battery(page, 0);
     show(DISPLAY_SETTINGS, 10, REFRESH_FULL);
     fail_partial = true;
     page[0] ^= 1;
@@ -106,17 +110,33 @@ int main(void)
     assert(state.partial_error == ESP_FAIL && record.count == 0);
     fail_full = true;
     page[0] ^= 1;
-    assert(refresh_present(&state, &record, page, DISPLAY_SETTINGS, 10) == ESP_FAIL);
+    assert(refresh_present(&state, &record, page, DISPLAY_SETTINGS, (display_options_t){.limit=10}) == ESP_FAIL);
     assert(!state.known && !record.valid);
     fail_full = fail_partial = false;
     show(DISPLAY_SETTINGS, 10, REFRESH_FULL);
-    page[0] ^= 1;
+    layout_page(page, "Chapter 1", 0, "Page 1");
     show(DISPLAY_PAGE, 10, REFRESH_FULL);
     page[0] ^= 1;
     show(DISPLAY_PAGE, 10, REFRESH_FULL);
     state = (refresh_state_t){.previous = history, .waking = true};
     page[0] ^= 1;
     show(DISPLAY_PAGE, 10, REFRESH_FULL);
+    display_options_t options = {.action = DISPLAY_FORCE, .limit = 10, .reduced = true};
+    assert(refresh_present(&state, &record, page, DISPLAY_PAGE, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL && !record.count);
+    layout_library(page, &view);
+    show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
+    page[0] ^= 1;
+    options.action = DISPLAY_AUTO;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, options) == ESP_OK);
+    assert(last_cycles == 1 && record.count == 1);
+    options.action = DISPLAY_CLEAN;
+    fail_full = true;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, options) == ESP_FAIL);
+    assert(!state.known && !record.valid && record.count == 1);
+    fail_full = false;
+    assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, options) == ESP_OK);
+    assert(cleans == 2 && state.action == REFRESH_FULL && !record.count);
     state = (refresh_state_t){0};
     layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);

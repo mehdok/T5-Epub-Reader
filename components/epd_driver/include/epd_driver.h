@@ -111,7 +111,7 @@ esp_err_t epd_clear(void);
 
 // Full-stride source. Each row mask selects groups of 16 adjacent pixels.
 // Keep both buffers unchanged until the synchronous transfer returns.
-esp_err_t epd_clear_masked(const uint64_t *rows);
+esp_err_t epd_clear_masked(const uint64_t *rows, unsigned cycles);
 esp_err_t epd_draw_masked(const uint8_t *pixels, const uint64_t *rows,
                           edp_color_trans_done_cb_t done);
 

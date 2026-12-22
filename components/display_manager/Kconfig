@@ -4,6 +4,8 @@ config READER_PARTIAL_LIMIT
     range 0 100
     default 10
     help
+        Set the default for new readers. Saved preferences override nonzero
+        values. Zero disables partial updates even with a saved preference.
         Count successful regional updates across deep sleep. The next
         changed frame after this many updates gets a full clear and redraw.
 endmenu

@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "esp_rom_crc.h"
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -104,7 +105,25 @@ static FILE *session_slot(unsigned slot, const char *mode)
     return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
 }
 
-enum { SESSION_VERSION = 2, DEFAULT_SLEEP_SECONDS = 10 };
+enum { SESSION_VERSION = 3, DEFAULT_SLEEP_SECONDS = 10 };
+
+static bool read_session(FILE *file, session_record_t *r)
+{
+    // Versions 1 and 2 ended at sleep_seconds, immediately followed by CRC.
+    const size_t prefix = offsetof(session_record_t, session.menu_refresh);
+    if (fread(r, 1, prefix, file) != prefix || !r->version || r->version > SESSION_VERSION)
+        return false;
+    size_t size = r->version == SESSION_VERSION ? offsetof(session_record_t, crc) : prefix;
+    uint8_t *bytes = (uint8_t *)r;
+    if (fread(bytes + prefix, 1, size - prefix, file) != size - prefix ||
+        fread(&r->crc, sizeof(r->crc), 1, file) != 1 ||
+        r->crc != esp_rom_crc32_le(0, bytes, size)) return false;
+    const reader_session_t *s = &r->session;
+    return !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
+           s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FULL &&
+           (s->partial_limit == 0 || s->partial_limit == 1 || s->partial_limit == 3 ||
+            s->partial_limit == 5 || s->partial_limit == 10);
+}
 
 static session_record_t latest_session(void)
 {
@@ -115,12 +134,8 @@ static session_record_t latest_session(void)
     for (unsigned slot = 0; slot < 2; ++slot) {
         FILE *file = session_slot(slot, "rb");
         if (!file) continue;
-        session_record_t r;
-        if (fread(&r, sizeof(r), 1, file) == 1 && (r.version == 1 || r.version == SESSION_VERSION) &&
-            r.crc == session_checksum(&r) && r.sequence > best.sequence &&
-            r.session.path[sizeof(r.session.path) - 1] == 0 &&
-            r.session.sleep_seconds <= 3600 && r.session.reading <= 1 &&
-            r.session.resume_on_boot <= 1) best = r;
+        session_record_t r = {0};
+        if (read_session(file, &r) && r.sequence > best.sequence) best = r;
         fclose(file);
     }
     return best;
