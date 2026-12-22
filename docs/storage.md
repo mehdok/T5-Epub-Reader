@@ -19,6 +19,8 @@ The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itse
     │   ├── library.idx
     │   ├── covers/a3f82b10.bin
     │   ├── toc/a3f82b10.bin
+    │   ├── pages/a3f82b10.bin   Portrait counts
+    │   ├── wide/a3f82b10.bin    Landscape counts
     │   ├── figures/3bf0129c.bin
     │   └── write.tmp          Only during writes or after interruption
     └── b472ce91.rd1           First saved position for another book
@@ -30,7 +32,7 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | --- | --- |
 | Books | Put EPUBs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` (case insensitive). |
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
-| Session | The current v7 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography, library preferences and reading orientation. Version 7 appends a 32-bit orientation field before the CRC (0 portrait, 1 landscape left, 2 landscape right). Versions 1–6 open in portrait. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
+| Session | The current v8 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography, library preferences, reading orientation and header choices. Version 8 adds three 32-bit values for progress, battery and chapter title before the CRC. Older versions default to chapter and page, bars and title off. Version 7 appends a 32-bit orientation field before the CRC (0 portrait, 1 landscape left, 2 landscape right). Versions 1–6 open in portrait. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
 | Per-book progress | Each v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
 | Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails, contents and grayscale figures. |
 
@@ -56,9 +58,12 @@ See [cache.c](../components/library_manager/cache.c) for the serializer. Integer
 | --- | --- |
 | `library.idx` | 12-byte header with ASCII `LIB`, version byte 1 and record count. Each 549-byte record holds identity, title (160), first creator (96), cover flag (1) and CRC (4). Only indexed books have records. |
 | `covers/<key>.bin` | 296-byte header with `IMG`, version 2, identity and CRC. A 24,300-byte bitmap plus CRC follows. Each of 270 rows has 180 grayscale pixels packed two per byte, left pixel in the high nibble. |
+| `pages/<key>.bin` and `wide/<key>.bin` | 296-byte `PAG` version 1 identity block, then five 32-bit fields and CRC. The fields store the layout key, completed document count, completion flag, byte offset and pages measured in the unfinished document. Cumulative page counts follow in blocks of up to 64 unsigned 32-bit values, each block followed by its CRC. |
 | `toc/<key>.bin` | 296-byte header with `TOC`, version 1, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
 
 ### Chapter figures
+
+The page index retains the latest layout for each book in portrait and landscape. Bit 0 selects landscape. Font, size, leading and margin indices start at bits 1, 5, 8 and 11. Increase the PAG version when changing pagination rules. An optional 8,208-byte index in PSRAM covers up to 2,048 linear documents. The coordinator borrows the chapter staging buffer and parses one document or measures up to eight pages per idle slice. It checks for input and sleep between slices. A large document or image read can delay the next check. Counts checkpoint every 16 documents, on completion, on a layout change, on close and before sleep. Deleting these files leaves reading positions intact.
 
 `reader/cache/figures/<key>.bin` uses a CRC32 over the 288-byte book identity followed by the zero-padded 512-byte archive member path. The file starts with a 296-byte `FIG` version 1 identity block. The next 524 bytes store the member path, width and height as two little-endian 32-bit integers, and CRC. A final block contains width × height one-byte grayscale samples in row order followed by CRC. Maximum raster size is 1080 × 1600. Measurement reads just the header on a cache hit. Drawing checks the pixel block and reloads a damaged figure from the EPUB.
 

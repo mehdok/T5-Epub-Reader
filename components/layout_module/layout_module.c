@@ -241,13 +241,14 @@ typedef struct {
     uint8_t *pixels;
     int width, height;
     reading_orientation_t orientation;
+    bool binary;
 } canvas_t;
 
 static canvas_t canvas(uint8_t *pixels, reading_orientation_t orientation)
 {
     if (orientation == PORTRAIT)
-        return (canvas_t){pixels, LAYOUT_NATIVE_HEIGHT, LAYOUT_NATIVE_WIDTH, orientation};
-    return (canvas_t){pixels, LAYOUT_NATIVE_WIDTH, LAYOUT_NATIVE_HEIGHT, orientation};
+        return (canvas_t){pixels, LAYOUT_NATIVE_HEIGHT, LAYOUT_NATIVE_WIDTH, orientation, false};
+    return (canvas_t){pixels, LAYOUT_NATIVE_WIDTH, LAYOUT_NATIVE_HEIGHT, orientation, false};
 }
 
 static void paint_pixel(canvas_t c, int x, int y, uint8_t shade, bool replace)
@@ -269,7 +270,7 @@ static void paint_pixel(canvas_t c, int x, int y, uint8_t shade, bool replace)
 
 static void canvas_gray(canvas_t c, int x, int y, uint8_t shade)
 {
-    paint_pixel(c, x, y, shade, false);
+    paint_pixel(c, x, y, c.binary ? (shade < 8 ? 0 : 15) : shade, false);
 }
 
 static void set_gray(uint8_t *pixels, int x, int y, uint8_t shade)
@@ -381,22 +382,43 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
     return layout_reading_page(pixels, text, offset, header, defaults);
 }
 
-static void page_header(canvas_t c, const char *header)
+static const font_t *const small = &faces[0][0];
+enum { VALUE_WIDTH = 92 };
+
+static void page_header(canvas_t c, const book_header_t *h)
 {
-    if (c.pixels != NULL && header != NULL && *header != '\0') {
-        for (int x = MARGIN; x < c.width - MARGIN; ++x) {
-            canvas_gray(c, x, HEADER_RULE, 8);
-        }
-        int battery_x = c.width - MARGIN - 44;
-        line_t line = measure_line(header, battery_x - 10 - MARGIN);
+    if (!c.pixels || !h) return;
+    bool title = h->title && *h->title;
+    bool progress = h->progress && *h->progress;
+    if (!title && !progress && h->battery == BATTERY_HIDDEN) return;
+    for (int x = MARGIN; x < c.width - MARGIN; ++x)
+        canvas_gray(c, x, HEADER_RULE, 8);
+
+    int right = c.width - MARGIN;
+    if (h->battery != BATTERY_HIDDEN)
+        right -= (h->battery == BATTERY_BARS ? 44 : VALUE_WIDTH) + 10;
+    if (progress) {
+        const font_t *font = title ? small : ui_font;
+        line_t line = measure_font(h->progress, right - MARGIN, font);
         int x = (c.width - line.width) / 2;
-        if (x + line.width > battery_x - 10) x = battery_x - 10 - line.width;
-        canvas_draw_line(c, line, x, HEADER_BASELINE);
+        if (title || x + line.width > right) x = right - line.width;
+        canvas_draw_font(c, line, x, HEADER_BASELINE, font, false);
+        right = x - 16;
+    }
+    if (title && right > MARGIN + 36) {
+        int width = right - MARGIN;
+        line_t line = measure_font(h->title, width, small);
+        if (*line.next) {
+            line_t dots = measure_font("...", width, small);
+            line = measure_font(h->title, width - dots.width, small);
+            canvas_draw_font(c, dots, MARGIN + line.width, HEADER_BASELINE, small, false);
+        }
+        canvas_draw_font(c, line, MARGIN, HEADER_BASELINE, small, false);
     }
 }
 
 static size_t plain_page(canvas_t c, const char *text, size_t offset,
-                           const char *header, const reading_style_t style)
+                         const book_header_t *header, const reading_style_t style)
 {
     if (c.pixels) memset(c.pixels, 0xff, LAYOUT_PAGE_BYTES);
     const char *cursor = body_text(c, text + offset, body_style(style), FIRST_BASELINE, c.height - BODY_BOTTOM_MARGIN - 15);
@@ -409,7 +431,7 @@ static size_t plain_page(canvas_t c, const char *text, size_t offset,
 size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
                            const char *header, const reading_style_t style)
 {
-    return plain_page(canvas(pixels, PORTRAIT), text, offset, header, style);
+    return plain_page(canvas(pixels, PORTRAIT), text, offset, header ? &(book_header_t){.progress = header} : NULL, style);
 }
 
 static void battery_at(canvas_t c, int mv, int top)
@@ -431,6 +453,39 @@ void layout_book_battery(uint8_t *pixels, int mv, reading_orientation_t orientat
 {
     canvas_t c = canvas(pixels, orientation);
     battery_at(c, mv, BATTERY_TOP);
+}
+
+// Approximate single-cell resting voltage. Charging and load affect the result.
+static int battery_percent(int mv)
+{
+    static const int levels[] = {3300, 3550, 3650, 3710, 3750, 3800, 3850, 3910, 3980, 4070, 4200};
+    if (mv <= levels[0]) return 0;
+    for (int i = 1; i <= 10; ++i)
+        if (mv < levels[i])
+            return (i-1)*10 + (mv-levels[i-1])*10/(levels[i]-levels[i-1]);
+    return 100;
+}
+
+void layout_battery_value(uint8_t *pixels, int mv, reading_orientation_t orientation, unsigned mode)
+{
+    if (mode == BATTERY_HIDDEN) return;
+    if (mode == BATTERY_BARS) {
+        layout_book_battery(pixels, mv, orientation);
+        return;
+    }
+    canvas_t c = canvas(pixels, orientation);
+    int right = c.width - MARGIN;
+    // The overlay also runs after presentation to restore the white cache slot.
+    for (int y = 0; y < HEADER_RULE; ++y)
+        for (int x = right - VALUE_WIDTH; x < right + 3; ++x)
+            paint_pixel(c, x, y, 15, true);
+    if (mv < 2000 || mv > 4350) return;
+    char value[16];
+    if (mode == BATTERY_PERCENT) snprintf(value, sizeof(value), "%d%%", battery_percent(mv));
+    else snprintf(value, sizeof(value), "%d.%02d V", (mv+5)/1000, (mv+5)/10%100);
+    line_t line = measure_font(value, VALUE_WIDTH, small);
+    c.binary = true;
+    canvas_draw_font(c, line, right-line.width, HEADER_BASELINE, small, false);
 }
 
 void layout_battery(uint8_t *pixels, int mv) { layout_book_battery(pixels, mv, PORTRAIT); }
@@ -549,7 +604,7 @@ static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int left, int
     }
 }
 
-static const font_t *const small = &faces[0][0];
+
 
 static void canvas_frame(canvas_t p, int x, int y, int w, int h, int thickness)
 {
@@ -781,12 +836,12 @@ static void settings_text(uint8_t *p, const char *text, int y, int bottom)
 void layout_settings(uint8_t *p, const settings_layout_t *view)
 {
     static const char *const labels[] = {
-        "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Orientation", "Library",
+        "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Orientation", "Header", "Library",
         "Menu refresh", "Full refresh after", "Refresh now",
         "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
-    heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : "Settings");
+    heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : view->header ? "Header" : "Settings");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     if (view->confirming) {
         settings_text(p, "Still seeing shadows after a full refresh?\n\n"
@@ -795,6 +850,11 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                       165, 618);
         settings_row(p, 650, "Cancel", ">", !view->start_selected);
         settings_row(p, 716, "Start deep clean", ">", view->start_selected);
+    } else if (view->header) {
+        static const char *const names[HEADER_COUNT] = {"Progress", "Battery", "Chapter title", "Done"};
+        for (unsigned i = 0; i < HEADER_COUNT; ++i)
+            settings_row(p, 140+68*i, names[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+        settings_text(p, view->help, 480, 870);
     } else if (view->library) {
         static const char *const names[LIB_OPTION_COUNT] = {
             "View", "Cover quality", "Sort by", "Show progress", "Done"
@@ -811,8 +871,8 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                 draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 26);
                 y += 32;
             }
-            option_row(p, y, 44, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
-            y += 46;
+            option_row(p, y, 40, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+            y += 42;
         }
         const char *help = view->help;
         for (int baseline = 837; *help && baseline <= 870; baseline += 32) {

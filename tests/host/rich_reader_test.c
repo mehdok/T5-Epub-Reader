@@ -52,12 +52,12 @@ static void walk(const char *dir)
             assert(next > pos && next <= doc.length && n < 8192);
             char header[48];
             snprintf(header,sizeof(header),"Chapter %u    Page %u",chapter+1,n+1);
-            assert(layout_document_page(page,text,pos,header,defaults,&doc,image,orientation) == next);
+            assert(layout_document_page(page,text,pos,&(book_header_t){.progress=header},defaults,&doc,image,orientation) == next);
             if (dir && chapter<12 && n<32) export_page(dir,chapter,n);
             if (!n || !dir) {
                 reading_style_t binary = READING_DEFAULTS;
                 binary[TYPE_INK] = 2;
-                assert(layout_document_page(other,text,pos,header,binary,&doc,image,orientation)==next);
+                assert(layout_document_page(other,text,pos,&(book_header_t){.progress=header},binary,&doc,image,orientation)==next);
                 for (unsigned i=0; i<sizeof(other); ++i)
                     assert(other[i]==0 || other[i]==15 || other[i]==240 || other[i]==255);
             }
@@ -87,7 +87,6 @@ static void check_rotation(void)
 
 static void navigation(void)
 {
-    assert(app_reader_init()==ESP_OK);
     assert(app_reader_open(path,(location_t){0},defaults, PORTRAIT)==ESP_OK);
     for (unsigned zoom = 0; zoom <= 4; ++zoom) {
         app_reader_reflow(defaults, LANDSCAPE_LEFT);
@@ -150,17 +149,72 @@ static void navigation(void)
     puts("Figure zoom, link rollback, return, prefetch and legacy resume passed");
 }
 
+static void verify_counts(reading_orientation_t direction, unsigned expected)
+{
+    header_preferences_t h = {PROGRESS_PAGES, BATTERY_VOLTAGE, 1};
+    unsigned current, total, steps = 0;
+    assert(app_reader_open(path,(location_t){0},defaults,direction)==ESP_OK);
+    assert(!app_reader_counting());
+    app_reader_set_header(h);
+    location_t before = app_reader_position();
+    while (app_reader_counting()) {
+        assert(++steps < 20000);
+        app_reader_count_step();
+        if (steps == 2 && app_reader_counting()) {
+            app_reader_close();
+            assert(app_reader_open(path,before,defaults,direction)==ESP_OK);
+            app_reader_set_header(h);
+        }
+    }
+    assert(app_reader_position().chapter == before.chapter && app_reader_position().offset == before.offset);
+    assert(app_reader_progress(0,&current,&total) && current == 1 && total == expected);
+    printf("Verified %u pages, %u idle slices\n",total,steps);
+    app_reader_close();
+    assert(app_reader_open(path,before,defaults,direction)==ESP_OK);
+    app_reader_set_header(h);
+    assert(!app_reader_counting() && app_reader_progress(0,&current,&total) && total == expected);
+    if (expected <= 10) {
+        for (unsigned n = 2; n <= total; ++n) {
+            assert(app_reader_turn(1) == ESP_OK);
+            assert(app_reader_progress(0,&current,&total) && current == n);
+        }
+        assert(app_reader_turn(1) == ESP_ERR_NOT_FOUND);
+        assert(app_reader_open(path,before,defaults,direction)==ESP_OK);
+        reading_style_t changed = READING_DEFAULTS;
+        changed[TYPE_SIZE] = 2;
+        app_reader_reflow(changed,direction);
+        assert(app_reader_counting() && !app_reader_progress(0,&current,&total));
+        app_reader_reflow(defaults,direction);
+        assert(!app_reader_counting() && app_reader_progress(0,&current,&total));
+    }
+    for (unsigned mode = 0; mode < BATTERY_COUNT; ++mode) {
+        h.battery = mode;
+        h.progress = mode;
+        app_reader_set_header(h);
+        app_reader_render(page,0);
+        memcpy(other,page,sizeof(page));
+        layout_battery_value(other,3850,direction,mode);
+        assert((!memcmp(page,other,sizeof(page))) == (mode == BATTERY_HIDDEN));
+        layout_battery_value(other,0,direction,mode);
+        assert(!memcmp(page,other,sizeof(page)));
+    }
+    app_reader_close();
+}
+
 int main(int argc, char **argv)
 {
     orientation = argc > 3 ? atoi(argv[3]) : PORTRAIT;
     assert((unsigned)orientation < ORIENTATION_COUNT);
     path = argc > 1 ? argv[1] : "technical.epub";
+    assert(app_reader_init()==ESP_OK);
     walk(argc > 2 ? argv[2] : NULL);
+    verify_counts(orientation,pages);
     if (argc == 1) {
         assert(images == 2 && !failures);
         for (orientation = LANDSCAPE_LEFT; orientation < ORIENTATION_COUNT; ++orientation) {
             pages = images = failures = 0;
             walk(NULL);
+            verify_counts(orientation,pages);
             assert(images && !failures);
         }
         navigation();

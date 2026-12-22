@@ -6,7 +6,7 @@ All project firmware sources are C. The web page uses HTML, CSS and JavaScript r
 
 ## Battery indicator
 
-The library and reading headers show a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
+By default, the library and reading headers show a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 for visible battery indicators and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
 
 Bars appear at 3.55, 3.70, 3.82 and 4.15 V. Four bars indicate near-full voltage. Charging may still be in progress. An empty outline means low voltage. The icon is hidden if the reading fails or is outside 2.00–4.35 V. USB power can inflate the estimate or give a reading with no battery attached. Use the board LEDs for charging status.
 
@@ -91,7 +91,7 @@ Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu
 
 Headings, emphasis, nested bullet and numbered lists, quotations, horizontal rules, captions and code render automatically. Code uses 20 px IBM Plex Mono. The reader keeps the original whitespace in memory and compresses deep leading indentation on screen. Long lines wrap. Short table rows can show up to four cells side by side. Wider or taller rows use stacked cells.
 
-JPEG and PNG figures appear between lines of text. Grayscale ink preserves shading and monochrome ink uses dithering. The first visit can take longer while the reader decodes and caches artwork. No re-upload or cache reset is needed. The top bar shows the chapter and the page within it. Chapters count linear EPUB documents including front matter, so they can differ from printed chapter numbers. The reader calculates page breaks as needed. A book-wide total would require paginating every chapter for each layout.
+JPEG and PNG figures appear between lines of text. Grayscale ink preserves shading and monochrome ink uses dithering. The first visit can take longer while the reader decodes and caches artwork. No re-upload or cache reset is needed. The default top bar shows the chapter and the page within it. Chapters count linear EPUB documents including front matter, so they can differ from printed chapter numbers.
 
 1. Tap the wheel centre on a page, move down three times and select **Images and links**.
 2. Select an image for a full-page grayscale view. Press to toggle between fit and 2× zoom. Move the wheel to cycle through top left, top right, bottom left and bottom right. Hold for one second to go back. Viewing a diagram leaves the reading position unchanged.
@@ -108,6 +108,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
+| [Header](docs/header.png) | Chapter & page, bars, title off | Choose how to display progress, the battery and the chapter title across all books. |
 | Orientation | Portrait | Sets the reading direction for every book and the image viewer. The reading menu changes this same setting. The library, menus, contents and typography preview stay in portrait. |
 | Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
 | Library | List | Choose the view, cover quality, sort order and progress labels. |
@@ -132,6 +133,18 @@ The reader finishes pending saves and unmounts the card before sleeping. If a sa
 SDSPI uses MISO 16, MOSI 15, SCLK 11 and CS 42. The firmware creates a `reader` directory on the card. The firmware saves the chapter and page-start text offset after each successful page presentation. It skips unchanged positions. Two checksummed records alternate per book. A separate pair of session records stores the selected path, reading or library view and settings. Recovery uses the newest valid record. Losing power during a write may restore the previous checkpoint. A missing or unreadable book falls back to the library. The key uses file path, size and modification time. Replacing or renaming a file may reset progress. Save failures are logged over serial.
 
 The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. In Fast page mode, the reader converts each cached page to monochrome during rendering.
+
+### Reading header
+
+Open **Settings → Reading → Header**, turn the wheel to select a row and press to cycle its value. **Done** returns to Settings. Changes save automatically.
+
+- **Progress** offers Chapter & page, Percentage, Page / total and Hidden. Percentage uses the current page divided by the book total, rounded down.
+- **Battery** offers Bars, Percentage, Voltage and Hidden on pages and in the image viewer. Percentage is a rough voltage estimate. USB can raise the reading even with the battery disconnected. Menus retain bars.
+- **Chapter title** shows the first marked heading in the current EPUB document if available. Long titles end with an ellipsis.
+
+Page / total and Percentage count pages between input events while a book page is open. Until the count finishes, the reader shows chapter and page. The total appears on the next turn or redraw without an extra flash. Sleep and closing the book save partial counts for later. If counting fails or exceeds 2,048 spine documents, the reader keeps chapter and page.
+
+Portrait and landscape have separate counts. Switching between landscape directions reuses the same count. Changing font, size, margins or spacing can require a new count. Your saved passage stays independent of those numbers. See [microSD storage](docs/storage.md) for the cache format.
 
 ### Reading typography
 

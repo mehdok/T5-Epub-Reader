@@ -173,12 +173,13 @@ static void finish_deferred_scan(void)
 
 static void show_library(int64_t start)
 {
+    // The catalog owns the path used to checkpoint unfinished page counts.
+    app_reader_close();
     finish_deferred_scan();
     apply_library_preferences();
     reading = false;
     nav.view = BOOK_PAGE;
     contents = NULL;
-    app_reader_close();
     memset(cached, 0, sizeof(cached));
     unsigned first = selected - selected % library_slots();
     display_options_t options = display_options(DISPLAY_AUTO);
@@ -235,7 +236,7 @@ static esp_err_t draw_page(int direction, int64_t start, display_action_t action
     bool fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT);
     if (!cached[current]) cache_page(current, 0);
     display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
-        .orientation = session.orientation,
+        .orientation = session.orientation, .battery = session.header.battery,
         .action = action, .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
     });
     // Only the two other slots can be written while the panel owns current.
@@ -274,6 +275,7 @@ static bool open_selected(int64_t start)
         ESP_LOGW(TAG, "Open failed: %s", esp_err_to_name(err));
         return false;
     }
+    app_reader_set_header(session.header);
     present_page(0, start);
     return true;
 }
@@ -316,6 +318,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "After this many partial turns the next page gets a full refresh.",
         "Preview fonts. Choose Apply to all books to save.",
         "Rotate pages and images for all books. Menus stay upright.",
+        "Choose progress, battery and title on book pages.",
         "Choose the view, covers, book order and progress labels.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
@@ -358,7 +361,24 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         view.help = "Fast updates can leave shadows. Covers keep their shading.";
     if (controls.option == OPT_MODE && !options.limit)
         view.help = "Clear the whole screen on every menu change.";
-    if (controls.library) {
+    if (controls.header) {
+        static const char *const progress[] = {"Chapter & page", "Percentage", "Page / total", "Hidden"};
+        static const char *const battery[] = {"Bars", "Percentage", "Voltage", "Hidden"};
+        static const char *const hints[] = {
+            "Book totals are counted while you read. Chapter and page appear until counting finishes.",
+            "Battery percentage is estimated from voltage. USB charging can raise the reading.",
+            "Show the first chapter heading when available. Long titles are shortened.",
+            "Return to Settings. Changes save automatically."
+        };
+        view = (settings_layout_t){
+            .header = true, .focus = controls.header_option, .help = hints[controls.header_option],
+            .values = {
+                [HEADER_PROGRESS] = progress[session.header.progress],
+                [HEADER_BATTERY] = battery[session.header.battery],
+                [HEADER_TITLE] = session.header.title ? "On" : "Off",
+            },
+        };
+    } else if (controls.library) {
         static const char *const orders[] = {"Filename", "Title", "Author"};
         static const char *const hints[] = {
             "List shows five books. Grid shows four large covers per page.",
@@ -429,7 +449,7 @@ static void show_navigation(int64_t start, const char *notice)
     if (nav.view == BOOK_FIGURE) {
         if (app_reader_figure(nav.first+nav.row, display_manager_slot(0), nav.zoom)) {
             display_manager_submit_view(0, start, DISPLAY_PAGE,
-                                        (display_options_t){.orientation = session.orientation});
+                                        (display_options_t){.orientation = session.orientation, .battery = session.header.battery});
             if (display_manager_wait() == ESP_OK) return;
         }
         nav.view = BOOK_ITEMS;
@@ -479,6 +499,7 @@ static void reflow_book(void)
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
     app_reader_reflow(style, session.orientation);
+    app_reader_set_header(session.header);
 }
 
 static void close_settings(int64_t start)
@@ -522,6 +543,7 @@ static void enter_sleep(bool manual)
     // A host can attach during the checkpoint or settings redraw.
     if (!manual && usb_serial_jtag_is_connected()) return;
     flush_library();
+    if (reading) app_reader_flush_counts();
     err = storage_unmount();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
@@ -560,6 +582,14 @@ static void handle_settings(app_event_t e)
         }
     } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
+    } else if (controls.header) {
+        if (e.key != KEY_SELECT || controls.header_option == HEADER_DONE) {
+            controls.header = false;
+        } else {
+            header_change(&session.header, controls.header_option);
+            pending_session = true;
+            checkpoint();
+        }
     } else if (controls.library) {
         if (e.key != KEY_SELECT || controls.library_option == LIB_DONE) {
             controls.library = false;
@@ -577,6 +607,9 @@ static void handle_settings(app_event_t e)
         }
         close_settings(e.accepted_us);
         return;
+    } else if (controls.option == OPT_HEADER) {
+        controls.header = true;
+        controls.header_option = HEADER_PROGRESS;
     } else if (controls.option == OPT_LIBRARY) {
         controls.library = true;
         controls.library_option = LIB_VIEW;
@@ -744,8 +777,9 @@ static void handle(app_event_t e)
     if (reading) {
         if (e.key == KEY_WEB) {
             // The library's Wi-Fi gesture doubles as a manual cleaning shortcut in a book.
+            if (!cached[current]) cache_page(current, 0);
             display_manager_submit_view(current, e.accepted_us, DISPLAY_BOOK,
-                (display_options_t){.action = DISPLAY_FORCE, .orientation = session.orientation});
+                (display_options_t){.action = DISPLAY_FORCE, .orientation = session.orientation, .battery = session.header.battery});
             ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
             return;
         }
@@ -829,12 +863,17 @@ static void run(void *arg)
         // USB connection changes do not post button events. Check twice a
         // second while automatic sleep is enabled. Input still wakes us immediately.
         TickType_t wait = mode == IDLE_DISABLED && !flush_pending ? portMAX_DELAY : pdMS_TO_TICKS(500);
+        bool count = reading && !menu && !sharing && nav.view == BOOK_PAGE && app_reader_counting();
+        if (count) wait = pdMS_TO_TICKS(40) + 1;
         app_event_t event;
         if (xQueueReceive(events, &event, wait)) {
             handle(event);
             if (idle.mode == IDLE_COUNTDOWN) idle.mode = IDLE_DISABLED;
         } else if (flush_pending && !sharing) {
             flush_library();
+        } else if (count && app_reader_count_step()) {
+            // Avoid an unsolicited panel flash. The next turn uses the new totals.
+            memset(cached, 0, sizeof(cached));
         }
     }
 }

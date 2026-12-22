@@ -22,6 +22,7 @@ typedef struct {
     partial_mode_t mode;
     display_action_t action;
     reading_orientation_t orientation;
+    unsigned battery;
 } display_options_t;
 void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view,
                                  display_options_t options);

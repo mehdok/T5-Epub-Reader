@@ -32,3 +32,14 @@ esp_err_t library_contents_load(const char *path, epub_contents_t *out);
 
 // The caller frees the returned grayscale raster. Measurement may read only the header.
 uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint);
+
+// Cumulative page counts after each linear spine document. A partial scan
+// resumes at the next page of document 'count'. Allocated in PSRAM.
+enum { PAGE_INDEX_LIMIT = 2048 };
+typedef struct {
+    uint32_t count, complete, offset, pages;
+    uint32_t ends[PAGE_INDEX_LIMIT];
+} page_index_t;
+
+bool library_pages_load(const char *book, uint32_t layout, page_index_t *index);
+bool library_pages_save(const char *book, uint32_t layout, const page_index_t *index);

@@ -4,12 +4,19 @@
 #include "epub_module.h"
 #include "reading_style.h"
 #include "reading_orientation.h"
+#include "reader_header.h"
 #include "esp_err.h"
 esp_err_t app_reader_init(void);
 esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_t style, reading_orientation_t orientation);
 void app_reader_reflow(const reading_style_t style, reading_orientation_t orientation);
 esp_err_t app_reader_turn(int direction);
 location_t app_reader_position(void);
+void app_reader_set_header(header_preferences_t preferences);
+bool app_reader_counting(void);
+// Run one idle slice. True means totals are newly available.
+bool app_reader_count_step(void);
+void app_reader_flush_counts(void);
+bool app_reader_progress(int relative, unsigned *current, unsigned *total);
 void app_reader_render(uint8_t *pixels, int relative);
 bool app_reader_has_page(int relative);
 // Valid while a book is open, until the next chapter load.

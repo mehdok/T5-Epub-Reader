@@ -27,6 +27,10 @@ static bool staged;
 // chapter checkpoints can be translated once on their first rich open.
 #define RICH_OFFSET UINT32_C(0x80000000)
 static rich_document_t active, pending;
+static header_preferences_t header;
+static page_index_t *counts;
+static uint32_t count_layout;
+static bool counting_document, count_failed, count_dirty;
 static location_t link_origin;
 static bool has_origin, staging_link, returning;
 static uint8_t *raster;
@@ -50,13 +54,14 @@ static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
     return (rich_bitmap_t){paint ? raster : NULL,item->width,item->height};
 }
 
-static size_t render(uint8_t *pixels, size_t start, const char *header)
+static size_t render(uint8_t *pixels, size_t start, const book_header_t *header)
 {
     return layout_document_page(pixels,text,start,header,style,&active,image_for,orientation);
 }
 
 static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
 {
+    counting_document = false; // Foreground navigation takes priority over an idle scan.
     esp_err_t err = epub_read_document(path,index,scratch,CHAPTER_BYTES,toc,&pending);
     if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE)
         err = epub_read_indexed(path,index,scratch,CHAPTER_BYTES,toc);
@@ -96,6 +101,97 @@ static void paginate(uint32_t anchor)
     anchor_offset = anchor != UINT32_MAX && anchor < strlen(text) ? anchor : starts[page];
 }
 
+void app_reader_flush_counts(void)
+{
+    if (counts && count_dirty && library_pages_save(book, count_layout, counts))
+        count_dirty = false;
+}
+
+static void release_counts(void)
+{
+    if (counting_document) epub_document_clear(&pending);
+    counting_document = count_failed = count_dirty = false;
+    free(counts);
+    counts = NULL;
+}
+
+void app_reader_set_header(header_preferences_t preferences)
+{
+    header = preferences;
+    bool needed = header.progress == PROGRESS_PAGES || header.progress == PROGRESS_PERCENT;
+    // Ink and weight change pixels only. Left and right have identical page breaks.
+    uint32_t layout = (orientation != PORTRAIT) | (style[TYPE_FACE] << 1) | (style[TYPE_SIZE] << 5) |
+                      (style[TYPE_LEADING] << 8) | (style[TYPE_MARGIN] << 11);
+    if (counts && needed && layout == count_layout) return;
+    app_reader_flush_counts();
+    release_counts();
+    if (!needed) return;
+    count_layout = layout;
+    counts = heap_caps_malloc(sizeof(*counts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (counts) library_pages_load(book, layout, counts);
+}
+
+bool app_reader_counting(void)
+{
+    return counts && !counts->complete && !staged && !count_failed;
+}
+
+// Never touch the visible document, page boundaries or raster. The coordinator
+// lends us the staging buffer only between input events. If it is reclaimed,
+// reload the document at the last measured page on the next idle slice.
+bool app_reader_count_step(void)
+{
+    if (!app_reader_counting()) return false;
+    unsigned i = counts->count;
+    if (!counting_document) {
+        esp_err_t err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+        if (err == ESP_ERR_NOT_FOUND && i > chapter && !counts->offset && counts->ends[i-1]) {
+            counts->complete = 1;
+            count_dirty = true;
+            app_reader_flush_counts();
+            return true;
+        }
+        if (err != ESP_OK || i >= PAGE_INDEX_LIMIT || counts->offset > strlen(scratch)) goto failed;
+        counting_document = true;
+        return false;
+    }
+    for (unsigned n = 0; n < 8 && scratch[counts->offset]; ++n) {
+        size_t next = layout_document_page(NULL, scratch, counts->offset, NULL, style,
+                                           &pending, image_for, orientation);
+        if (next <= counts->offset || next >= CHAPTER_BYTES || counts->pages >= MAX_PAGES) goto failed;
+        counts->offset = next;
+        ++counts->pages;
+        count_dirty = true;
+    }
+    if (!scratch[counts->offset]) {
+        counts->ends[i] = (i ? counts->ends[i-1] : 0) + counts->pages;
+        ++counts->count;
+        counts->pages = counts->offset = 0;
+        count_dirty = true;
+        epub_document_clear(&pending);
+        counting_document = false;
+        if (!(counts->count % 16)) app_reader_flush_counts();
+    }
+    return false;
+
+failed:
+    epub_document_clear(&pending);
+    counting_document = false;
+    count_failed = true;
+    return false;
+}
+
+bool app_reader_progress(int relative, unsigned *current, unsigned *total)
+{
+    if (!counts || !counts->complete || chapter >= counts->count) return false;
+    unsigned previous = chapter ? counts->ends[chapter-1] : 0;
+    unsigned target = page + relative;
+    if (target >= counts->ends[chapter] - previous) return false;
+    *current = previous + target + 1;
+    *total = counts->ends[counts->count-1];
+    return true;
+}
+
 void app_reader_reflow(const reading_style_t choices, reading_orientation_t direction)
 {
     bool rewrap = (orientation == PORTRAIT) != (direction == PORTRAIT) ||
@@ -103,7 +199,10 @@ void app_reader_reflow(const reading_style_t choices, reading_orientation_t dire
                   style[TYPE_LEADING] != choices[TYPE_LEADING] || style[TYPE_MARGIN] != choices[TYPE_MARGIN];
     memcpy(style, choices, sizeof(style));
     orientation = direction;
-    if (rewrap) paginate(anchor_offset);
+    if (rewrap) {
+        paginate(anchor_offset);
+        app_reader_set_header(header);
+    }
 }
 
 // Stage into a second buffer so a failed chapter change preserves the current page.
@@ -142,6 +241,7 @@ static esp_err_t load(const char *path, unsigned index, int direction, uint32_t 
 
 esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_t choices, reading_orientation_t direction)
 {
+    app_reader_flush_counts();
     reading_orientation_t previous_direction = orientation;
     orientation = direction;
     reading_style_t previous;
@@ -152,7 +252,12 @@ esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_
     if (err != ESP_OK) {
         orientation = previous_direction;
         memcpy(style, previous, sizeof(style));
-    } else { has_origin = false; app_reader_release_contents(); }
+    } else {
+        has_origin = false;
+        app_reader_release_contents();
+        release_counts();
+        app_reader_set_header(header);
+    }
     return err;
 }
 
@@ -187,9 +292,30 @@ esp_err_t app_reader_turn(int direction)
 void app_reader_render(uint8_t *pixels, int relative)
 {
     unsigned target = page + relative;
-    char header[48];
-    snprintf(header, sizeof(header), "Chapter %u    Page %u", chapter + 1, target + 1);
-    render(pixels, starts[target], header);
+    char progress[48] = "", title[160] = "";
+    if (header.title) {
+        for (unsigned i = 0; i < active.count; ++i) {
+            if (!active.runs[i].style.heading) continue;
+            const char *start = text + active.runs[i].start;
+            size_t n = strcspn(start, "\r\n");
+            if (n >= sizeof(title)) {
+                n = sizeof(title)-1;
+                while (n && ((unsigned char)start[n] & 0xc0) == 0x80) --n;
+            }
+            memcpy(title, start, n);
+            break;
+        }
+    }
+    unsigned current, total;
+    if (app_reader_progress(relative, &current, &total)) {
+        if (header.progress == PROGRESS_PERCENT)
+            snprintf(progress, sizeof(progress), "%u%%", current*100/total);
+        else snprintf(progress, sizeof(progress), "%u/%u", current, total);
+    } else if (header.progress != PROGRESS_HIDDEN) {
+        snprintf(progress, sizeof(progress), *title ? "Ch %u  p %u" : "Chapter %u    Page %u",
+                 chapter + 1, target + 1);
+    }
+    render(pixels, starts[target], &(book_header_t){progress, title, header.battery});
 }
 
 // Borrow the current chapter without advancing pagination or marking progress.
@@ -338,7 +464,7 @@ bool app_reader_figure(unsigned index, uint8_t *pixels, unsigned zoom)
     if (!item || !item->image) return false;
     rich_bitmap_t image = image_for(item,true);
     if (!image.pixels) return false;
-    layout_figure_view(pixels,image,zoom ? zoom-1 : 0,zoom ? 4 : 1,orientation);
+    layout_figure_view(pixels,image,zoom ? zoom-1 : 0,zoom ? 4 : 1,orientation,header.battery);
     return true;
 }
 
@@ -388,6 +514,9 @@ esp_err_t app_reader_stage_link(unsigned index)
 // Called after the book has closed, once its page and progress have been saved.
 void app_reader_close(void)
 {
+    app_reader_flush_counts();
+    release_counts();
+    header = (header_preferences_t){0};
     app_reader_release_contents();
     clear_raster();
     epub_document_clear(&active);

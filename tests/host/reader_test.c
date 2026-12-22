@@ -1,5 +1,6 @@
 #include "typography.h"
 #include "app_reader.h"
+#include "library_manager.h"
 #include "epub_rich.h"
 #include "layout_module.h"
 #include <assert.h>
@@ -18,6 +19,18 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
         snprintf(out, capacity, "Final page.");
     } else if (index > 2) return ESP_ERR_NOT_FOUND;
     return ESP_OK;
+}
+
+bool library_pages_load(const char *path, uint32_t layout, page_index_t *index)
+{
+    (void)path; (void)layout;
+    memset(index, 0, sizeof(*index));
+    return false;
+}
+bool library_pages_save(const char *path, uint32_t layout, const page_index_t *index)
+{
+    (void)path; (void)layout; (void)index;
+    return true;
 }
 
 esp_err_t library_contents_load(const char *path, epub_contents_t *toc)

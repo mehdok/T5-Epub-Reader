@@ -105,7 +105,7 @@ static FILE *session_slot(unsigned slot, const char *mode)
     return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
 }
 
-enum { SESSION_VERSION = 7, DEFAULT_SLEEP_SECONDS = 10 };
+enum { SESSION_VERSION = 8, DEFAULT_SLEEP_SECONDS = 10 };
 
 static bool valid_library(const library_preferences_t *v)
 {
@@ -126,7 +126,8 @@ static bool read_session(FILE *file, session_record_t *r)
         [4] = offsetof(session_record_t, session.style),
         [5] = offsetof(session_record_t, session.library),
         [6] = offsetof(session_record_t, session.orientation),
-        [7] = offsetof(session_record_t, crc),
+        [7] = offsetof(session_record_t, session.header),
+        [8] = offsetof(session_record_t, crc),
     };
     size_t size = sizes[r->version];
     uint8_t *bytes = (uint8_t *)r;
@@ -139,7 +140,7 @@ static bool read_session(FILE *file, session_record_t *r)
         memcpy(r->session.style, defaults, sizeof(defaults));
     }
     const reader_session_t *s = &r->session;
-    return s->orientation < ORIENTATION_COUNT &&
+    return header_valid(s->header) && s->orientation < ORIENTATION_COUNT &&
            valid_library(&s->library) && style_valid(s->style) && !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
            s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FAST &&
            (s->partial_limit == 0 || s->partial_limit == 1 || s->partial_limit == 3 ||
@@ -179,7 +180,7 @@ reader_session_t settings_load_session(void)
 esp_err_t settings_save_session(const reader_session_t *session)
 {
     if (mkdir(READER_PROGRESS_DIR, 0755) != 0 && errno != EEXIST) return ESP_FAIL;
-    if (session->orientation >= ORIENTATION_COUNT ||
+    if (!header_valid(session->header) || session->orientation >= ORIENTATION_COUNT ||
         !valid_library(&session->library) || !style_valid(session->style)) return ESP_FAIL;
     session_record_t r = latest_session();
     if (r.version == SESSION_VERSION && r.sequence && memcmp(&r.session, session, sizeof(*session)) == 0) return ESP_OK;

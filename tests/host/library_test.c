@@ -176,6 +176,17 @@ int main(int argc, char **argv)
     assert(library_rescan()==ESP_OK && library_get_book(0,&book) && !strcmp(book.title,"Wind & Sea"));
     assert(library_get_cover(0,&cover) && library_flush()==ESP_FAIL);
     assert(!unlink(CACHE_DIR) && !unlink(path));
+    page_index_t page_counts = {.count = 75, .offset = 357, .pages = 3}, restored;
+    for (unsigned i = 0; i < page_counts.count; ++i) page_counts.ends[i] = 4*i;
+    assert(library_pages_save("one.epub", 0, &page_counts));
+    assert(!library_pages_load("one.epub", 2, &restored) && !restored.count);
+    assert(library_pages_load("one.epub", 0, &restored) && !memcmp(&page_counts, &restored, sizeof(page_counts)));
+    assert(library_pages_save("one.epub", 1, &page_counts));
+    damage(CACHE_DIR "/pages");
+    assert(!library_pages_load("one.epub", 0, &restored) && !restored.count && !restored.offset);
+    assert(library_pages_load("one.epub", 1, &restored));
+    library_invalidate("one.epub");
+    assert(!library_pages_load("one.epub", 1, &restored));
     scale(argc>1 ? (unsigned)atoi(argv[1]) : 100);
     library_close();
     puts("Dynamic library, thumbnails, contents, cache recovery and fallback passed");

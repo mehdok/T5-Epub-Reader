@@ -54,18 +54,18 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     // Hash the unmodified cache slot. Restore the exact battery overlay on
     // wake so the reconstructed history matches the physical panel.
     uint32_t crc = esp_rom_crc32_le(0, page, UI_NATIVE_PAGE_BYTES);
-    bool same_orientation = options.orientation == record->orientation;
-    bool reuse = same_orientation && state->waking && record->valid && crc == record->crc && view == record->view;
+    bool same_layout = options.orientation == record->orientation && options.battery == record->battery;
+    bool reuse = same_layout && state->waking && record->valid && crc == record->crc && view == record->view;
     state->waking = false;
-    int mv = reuse ? record->mv : battery_module_read_mv();
+    int mv = reuse ? record->mv : options.battery == BATTERY_HIDDEN ? 0 : battery_module_read_mv();
     bool book = view == DISPLAY_BOOK;
     unsigned *count = book ? &record->page_count : &record->count;
     bool page_overlay = book || view == DISPLAY_PAGE;
-    if (page_overlay) layout_book_battery(page, mv, options.orientation);
+    if (page_overlay) layout_battery_value(page, mv, options.orientation, options.battery);
     else layout_library_battery(page, mv);
     bool regional = view != DISPLAY_PAGE && view == record->view;
     state->action = reuse ? REFRESH_SKIP :
-        refresh_plan(&state->mask, state->known && same_orientation ? state->previous : NULL, page,
+        refresh_plan(&state->mask, state->known && same_layout ? state->previous : NULL, page,
                      regional, book, *count, options.limit);
     esp_err_t err = ESP_OK;
     if (state->action != REFRESH_SKIP) {
@@ -97,9 +97,10 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
         record->mv = mv;
         record->view = view;
         record->orientation = options.orientation;
+        record->battery = options.battery;
         record->valid = true;
     }
-    if (page_overlay) layout_book_battery(page, 0, options.orientation);
+    if (page_overlay) layout_battery_value(page, 0, options.orientation, options.battery);
     else layout_library_battery(page, 0);
     return err;
 }

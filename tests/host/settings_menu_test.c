@@ -79,6 +79,19 @@ int main(void)
     assert(session.library.order == LIBRARY_FILENAME);
     m.library = false;
     menu_move(&m, -1, &session, 0);
+    assert(m.option == OPT_HEADER);
+    m.header = true;
+    menu_move(&m, -1, &session, 0);
+    assert(m.header_option == HEADER_DONE);
+    for (unsigned i = 0; i < HEADER_DONE; ++i) {
+        menu_move(&m, 1, &session, 0);
+        assert(m.header_option == i);
+        header_change(&session.header, i);
+    }
+    assert(session.header.title && session.header.progress == PROGRESS_PERCENT &&
+           session.header.battery == BATTERY_PERCENT);
+    m.header = false;
+    menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_ORIENTATION);
     for (unsigned i = 1; i <= ORIENTATION_COUNT; ++i) {
         menu_change(&session, m.option, 0);

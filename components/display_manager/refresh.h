@@ -19,6 +19,7 @@ typedef struct {
     unsigned page_count;
     display_view_t view;
     reading_orientation_t orientation;
+    unsigned battery;
     bool valid;
 } refresh_record_t;
 

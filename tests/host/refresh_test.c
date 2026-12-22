@@ -1,4 +1,5 @@
 #include "refresh.h"
+#include "reader_header.h"
 #include "epd_mask.h"
 #include "epd_direct.h"
 #include "layout_module.h"
@@ -210,6 +211,13 @@ static void test_book(void)
     options.orientation = LANDSCAPE_LEFT;
     assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
     assert(state.action == REFRESH_FULL);
+    state.waking = true;
+    options.battery = BATTERY_VOLTAGE;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL);
+    state.waking = true;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_SKIP);
     puts("Book refresh modes, wake, cleanup and transfer recovery passed");
 }
 

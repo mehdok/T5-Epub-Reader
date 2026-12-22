@@ -189,7 +189,7 @@ static unsigned table_row(canvas_t p, const rich_document_t *doc, const char *te
     return after;
 }
 
-size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, const char *header,
+size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, const book_header_t *header,
                             const reading_style_t choice, const rich_document_t *doc, rich_image_fn image,
                             reading_orientation_t orientation)
 {
@@ -280,7 +280,7 @@ size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, co
 }
 
 void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, unsigned tiles,
-                        reading_orientation_t orientation)
+                        reading_orientation_t orientation, unsigned battery)
 {
     canvas_t p = canvas(pixels, orientation);
     memset(p.pixels,255,LAYOUT_PAGE_BYTES);
@@ -299,5 +299,6 @@ void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, uns
             }
     } else paint_bitmap(p,image,left,top,width,height,false);
     const char *labels[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
-    page_header(p,tiles == 1 ? "Fit    Press to zoom" : labels[tile%4]);
+    page_header(p, &(book_header_t){.progress = tiles == 1 ? "Fit    Press to zoom" : labels[tile%4],
+                                    .battery = battery});
 }
