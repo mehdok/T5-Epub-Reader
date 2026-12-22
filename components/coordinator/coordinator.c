@@ -267,6 +267,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Full clears and redraws every page in grayscale.",
         "After this many partial turns the next page gets a full refresh.",
         "Preview fonts. Choose Apply to all books to save.",
+        "Choose the view, covers, book order and progress labels.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
         "Clear the entire screen once and redraw Settings.",
@@ -307,6 +308,27 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         view.help = "Experimental black and white menus. Shadows may build up.";
     if (controls.option == OPT_MODE && !options.limit)
         view.help = "Clear the whole screen on every menu change.";
+    if (controls.library) {
+        static const char *const orders[] = {"Filename", "Title", "Author"};
+        static const char *const hints[] = {
+            "List shows five books. Grid shows four large covers per page.",
+            "Grayscale keeps 16 shades. Dithered uses black and white dots.",
+            "Title and author sorting may take longer on the first scan.",
+            "Hide or show chapter labels. Reading positions are always saved.",
+            "Return to Settings. Changes save automatically."
+        };
+        const library_preferences_t *v = &session.library;
+        view = (settings_layout_t){
+            .library = true, .focus = controls.library_option,
+            .help = hints[controls.library_option],
+            .values = {
+                [LIB_VIEW] = v->grid ? "Grid" : "List",
+                [LIB_QUALITY] = v->dither ? "Dithered" : "Grayscale",
+                [LIB_ORDER] = orders[v->order],
+                [LIB_PROGRESS] = v->hide_progress ? "Off" : "On",
+            },
+        };
+    }
     if (pending_session || pending_progress)
         view.help = "Save failed. Done retries. Hold Back to exit without saving.";
     if (notice) view.help = notice;
@@ -466,6 +488,14 @@ static void handle_settings(app_event_t e)
         }
     } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
+    } else if (controls.library) {
+        if (e.key != KEY_SELECT || controls.library_option == LIB_DONE) {
+            controls.library = false;
+        } else {
+            library_change(&session.library, controls.library_option);
+            pending_session = true;
+            checkpoint();
+        }
     } else if (controls.confirming) {
         if (menu_confirm(&controls, e.key == KEY_SELECT)) action = DISPLAY_CLEAN;
     } else if (e.key != KEY_SELECT || controls.option == OPT_DONE) {
@@ -475,6 +505,9 @@ static void handle_settings(app_event_t e)
         }
         close_settings(e.accepted_us);
         return;
+    } else if (controls.option == OPT_LIBRARY) {
+        controls.library = true;
+        controls.library_option = LIB_VIEW;
     } else if (controls.option == OPT_TYPOGRAPHY) {
         begin_typography();
     } else if (controls.option == OPT_SLEEP) {

@@ -3,7 +3,8 @@
 #include "settings.h"
 
 typedef struct {
-    unsigned option;
+    unsigned option, library_option;
+    bool library;
     bool confirming, start_selected, preview;
 } settings_menu_t;
 
@@ -33,6 +34,10 @@ static inline void book_style(const reader_session_t *s, unsigned build_limit, r
 static inline void menu_move(settings_menu_t *menu, int direction, const reader_session_t *s,
                              unsigned build_limit)
 {
+    if (menu->library) {
+        menu->library_option = (menu->library_option + LIB_OPTION_COUNT + direction) % LIB_OPTION_COUNT;
+        return;
+    }
     if (menu->confirming) {
         menu->start_selected = !menu->start_selected;
         return;
@@ -51,6 +56,16 @@ static inline bool menu_confirm(settings_menu_t *menu, bool select)
     menu->confirming = !menu->confirming && select;
     menu->start_selected = false;
     return start;
+}
+
+static inline void library_change(library_preferences_t *v, unsigned option)
+{
+    switch (option) {
+    case LIB_VIEW: v->grid = !v->grid; break;
+    case LIB_QUALITY: v->dither = !v->dither; break;
+    case LIB_ORDER: v->order = (v->order+1) % LIBRARY_ORDER_COUNT; break;
+    case LIB_PROGRESS: v->hide_progress = !v->hide_progress; break;
+    }
 }
 
 static inline void menu_change(reader_session_t *s, unsigned option, unsigned build_limit)

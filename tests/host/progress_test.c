@@ -152,5 +152,24 @@ int main(void)
     assert(settings_save_session(&boot) == ESP_FAIL);
     boot = settings_load_session();
     assert(!memcmp(boot.style, custom, sizeof(custom)));
+    typedef struct {
+        uint32_t version, sequence;
+        uint8_t payload[offsetof(reader_session_t, library)];
+        uint32_t crc;
+    } v5_record_t;
+    v5_record_t v5 = {.version=5, .sequence=105};
+    memcpy(v5.payload, &boot, sizeof(v5.payload));
+    v5.crc = esp_rom_crc32_le(0, (const uint8_t *)&v5, offsetof(v5_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&v5, sizeof(v5), 1, legacy) == 1 && !fclose(legacy));
+    boot = settings_load_session();
+    assert(!boot.library.grid && !boot.library.dither && !boot.library.hide_progress);
+    assert(boot.library.order == LIBRARY_FILENAME && !memcmp(boot.style, custom, sizeof(custom)));
+    boot.library = (library_preferences_t){1, 1, LIBRARY_AUTHOR, 1};
+    assert(settings_save_session(&boot) == ESP_OK);
+    reader_session_t restored = settings_load_session();
+    assert(!memcmp(&boot, &restored, sizeof(boot)) && settings_load(boot.path).offset == 101);
+    boot.library.order = LIBRARY_ORDER_COUNT;
+    assert(settings_save_session(&boot) == ESP_FAIL);
     puts("Session migration, display preferences and failed save retry passed");
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "app_types.h"
+#include "library_preferences.h"
 #include "reading_style.h"
 #include "esp_err.h"
 // One-based chapter for the library. Zero means no checkpoint.
@@ -22,6 +23,7 @@ typedef struct {
     uint32_t page_refresh;
     uint32_t page_limit;
     reading_style_t style;
+    library_preferences_t library;
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

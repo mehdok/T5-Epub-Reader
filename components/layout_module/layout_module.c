@@ -559,12 +559,12 @@ static void settings_text(uint8_t *p, const char *text, int y, int bottom)
 void layout_settings(uint8_t *p, const settings_layout_t *view)
 {
     static const char *const labels[] = {
-        "Resume on boot", "Page refresh", "Full refresh after", "Typography",
+        "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Library",
         "Menu refresh", "Full refresh after", "Refresh now",
         "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
-    heading(p, view->confirming ? "Deep clean" : "Settings");
+    heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : "Settings");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     if (view->confirming) {
         settings_text(p, "Still seeing shadows after a full refresh?\n\n"
@@ -573,19 +573,26 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                       165, 618);
         settings_row(p, 650, "Cancel", ">", !view->start_selected);
         settings_row(p, 716, "Start deep clean", ">", view->start_selected);
+    } else if (view->library) {
+        static const char *const names[LIB_OPTION_COUNT] = {
+            "View", "Cover quality", "Sort by", "Show progress", "Done"
+        };
+        for (unsigned i = 0; i < LIB_OPTION_COUNT; ++i)
+            settings_row(p, 140+68*i, names[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+        settings_text(p, view->help, 568, 870);
     } else {
-        int y = 110;
+        int y = 106;
         for (unsigned i = 0; i < OPTION_COUNT; ++i) {
             const char *group = i == OPT_RESUME ? "READING" : i == OPT_MODE ? "DISPLAY" :
                                 i == OPT_TIMEOUT ? "POWER" : NULL;
             if (group) {
-                draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 30);
-                y += 36;
+                draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 26);
+                y += 32;
             }
             settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
             y += 50;
         }
-        settings_text(p, view->help, 805, 878);
+        settings_text(p, view->help, 838, 878);
     }
     ink(p, MARGIN, 898, TEXT_WIDTH, 2);
     centered(p, !view->confirming && view->values[view->focus] ?

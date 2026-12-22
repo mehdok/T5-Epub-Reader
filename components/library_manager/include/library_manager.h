@@ -2,13 +2,14 @@
 #include "storage_module.h"
 #include "epub_module.h"
 #include "cover_bitmap.h"
+#include "library_preferences.h"
 
 typedef struct {
     const char *path, *title, *author;
     unsigned chapter;
 } library_book_t;
 
-typedef enum { LIBRARY_FILENAME, LIBRARY_TITLE, LIBRARY_AUTHOR } library_order_t;
+
 
 // Single owner. Mount before scanning and close before swapping cards.
 // Borrowed strings remain valid until the next scan or close.

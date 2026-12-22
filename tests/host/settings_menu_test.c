@@ -62,6 +62,23 @@ int main(void)
     menu_move(&m, 1, &session, 10);
     assert(m.option == OPT_REFRESH);
     menu_move(&m, -1, &session, 0);
+    assert(m.option == OPT_LIBRARY);
+    m.library = true;
+    menu_move(&m, -1, &session, 0);
+    assert(m.library_option == LIB_DONE);
+    for (unsigned i = 0; i < LIB_DONE; ++i) {
+        menu_move(&m, 1, &session, 0);
+        assert(m.library_option == i);
+        library_change(&session.library, i);
+    }
+    assert(session.library.grid && session.library.dither && session.library.hide_progress);
+    assert(session.library.order == LIBRARY_TITLE);
+    library_change(&session.library, LIB_ORDER);
+    assert(session.library.order == LIBRARY_AUTHOR);
+    library_change(&session.library, LIB_ORDER);
+    assert(session.library.order == LIBRARY_FILENAME);
+    m.library = false;
+    menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_TYPOGRAPHY);
     menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_RESUME);
