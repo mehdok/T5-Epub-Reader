@@ -50,7 +50,7 @@ Uploads run sequentially, with a 32 MiB limit per EPUB and a 64-book library lim
 
 ## Buttons
 
-The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO10 for Up, IO39 for Down, IO48 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
+The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO10 for Up, IO39 for Down, IO48 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or a full redraw while reading or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
 
 The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the panel configuration latch. Leave BOOT and reset alone. The following hold times apply to GPIO 21. Release to act.
 
@@ -60,10 +60,10 @@ The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the p
 | 0.5 to under 1.2 s | Previous item | Previous page |
 | 1.2 to under 2 s | Select | Library |
 | 2 to under 3 s | Rescan | Library |
-| 3 to under 5 s | Wi-Fi transfer | Library |
+| 3 to under 5 s | Wi-Fi transfer | Redraw current page |
 | 5 s or more | Settings | Settings |
 
-Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or return to the library. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
+Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or return to the library. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library or a full redraw while reading. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
 
 ## Settings
 
@@ -72,8 +72,10 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Setting | Default | Behaviour |
 |---|---|---|
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
-| Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). Book turns still use a full refresh. |
-| Full refresh after | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
+| Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
+| Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
+| Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |
+| Full refresh after (Display) | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
 | Refresh now | | Force a full clear and redraw of Settings, even when nothing changed. Try this first for shadows. |
 | Deep clean | | Open a confirmation screen with Cancel selected. Move to Start deep clean and press again to run it. |
 | Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode and an active USB host pause automatic sleep. |
@@ -92,17 +94,21 @@ The reader finishes pending saves and unmounts the card before sleeping. If a sa
 
 SDSPI uses MISO 16, MOSI 15, SCLK 11 and CS 42. The firmware creates a `reader` directory on the card. The firmware saves the chapter and page-start text offset after each successful page presentation. It skips unchanged positions. Two checksummed records alternate per book. A separate pair of session records stores the selected path, reading or library view and settings. Recovery uses the newest valid record. Losing power during a write may restore the previous checkpoint. A missing or unreadable book falls back to the library. The key uses file path, size and modification time. Replacing or renaming a file may reset progress. Save failures are logged over serial.
 
-The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. Book page turns still use a full clear and redraw.
+The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. In Fast page mode, the reader converts each cached page to monochrome during rendering.
 
 ### Regional refresh
 
+To try fast page turns, choose **Settings → Reading → Page refresh → Fast**. The first page gets a full redraw. Turn through eleven different pages with the default interval and look for ten fast turns followed by a full refresh. Check for shadows between lines. Hold the wheel centre or IO21 for about four seconds and release to redraw the current page and restart the count. Try a shorter interval if shadows accumulate. For smoother grayscale text, try Reduced flash.
+
+Page and menu modes are independent. Both partial page modes allow dense changes because ordinary text can affect most scan lines.
+
 In Standard and Reduced flash modes the library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
 
-**Fast** thresholds Library and Settings to black and white. Book text stays grayscale. Each changed pixel gets a dark or light drive command in four scans without an intervening clear. Unchanged pixels receive no drive. A transition from a grayscale menu or a failed allocation of the 129,600-byte temporary PSRAM buffer can trigger a Reduced flash update. Screen changes, periodic cleanup and recovery still use full refreshes.
+**Fast** converts the selected view to black and white. Each changed pixel gets a dark or light drive command in four scans without an intervening clear. Unchanged pixels receive no drive. A transition from a grayscale menu or a failed allocation of the 129,600-byte temporary PSRAM buffer can trigger a Reduced flash update. Screen changes, periodic cleanup and recovery still use full refreshes.
 
 To compare modes, set **Settings → Menu refresh** to Fast, return to the library and alternate between two books. Look for `mode=fast` and compare `panel_us` with `mode=reduced` for the same moves. Check white text on the black highlight and the unselected row for shadows. If needed, use **Refresh now**, lower the cleanup interval or return to Reduced flash.
 
-In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default is 10. The saved interval overrides a nonzero build default. Set it to 0 to enforce full refreshes and skip both refresh preferences in Settings. The counter survives deep sleep when the retained screen matches. A full refresh resets it.
+In `idf.py menuconfig`, open **Reader display** and set `CONFIG_READER_PARTIAL_LIMIT`. The default is 10. The saved interval overrides a nonzero build default. Set it to 0 to enforce full refreshes and skip the mode and interval controls for both menus and pages. The build default applies to menus. Pages start at 10 partial turns when enabled. Separate counters survive deep sleep when the retained screen matches. A full refresh resets the active counter.
 
 To check the panel in Standard mode with two books, alternate between their titles eleven times. Watch the two highlighted rows for remnants and the unchanged header and toolbar for flicker. The serial log should report `mode=partial` with `partial_count=1` through `10`, then `mode=full partial_count=0`. Compare `panel_us` and check for visible artifacts. If the reader sleeps, wake it with Up or IO21. An unchanged restored view should log `mode=skip`. Try the same test by moving between settings. Lower the limit if text leaves shadows.
 

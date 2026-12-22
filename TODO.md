@@ -34,7 +34,8 @@
 - [ ] Show EPUB metadata titles in the library. Fall back to cleaned filenames when titles are missing or invalid.
 - [ ] Add a selectable table of contents using EPUB 3 navigation and EPUB 2 NCX. Support wheel selection, jumps to chapter anchors and a return to the book.
 - [x] Prototype Fast differential refresh for black-and-white library and settings changes.
-- [ ] Verify Fast contrast, text edges, latency and ghosting on the panel before considering it for page turns.
+- [x] Add independent Full, Reduced flash and Fast page turns, a saved cleanup interval and a four-second manual redraw while reading.
+- [ ] Compare page contrast, text edges, latency and ghosting across all three modes on the panel. Check the eleventh turn, wake mid-count and manual redraw.
 - [ ] Add font size, font family, line spacing, page margins and screen orientation. Preserve the reading location when repaginating.
 - [ ] Add reading progress display options and battery voltage information.
 

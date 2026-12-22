@@ -15,7 +15,7 @@ h1{font:normal 9.5cqw Georgia,serif;margin:0;letter-spacing:-.3cqw}
 svg{width:8.2cqw;height:4.5cqw}
 h2{font:700 3.5cqw Arial,sans-serif;letter-spacing:.42cqw;margin:4cqw 0 1.5cqw}
 button{color:inherit;background:transparent;font:inherit;cursor:pointer;border:none}
-.row{width:100%;height:11cqw;border-bottom:.22cqw solid black;padding:0 2cqw;text-align:left}
+.row{width:100%;height:9.25cqw;border-bottom:.22cqw solid black;padding:0 2cqw;text-align:left}
 .row span+span{font:4.45cqw Arial,sans-serif}
 .row.active{background:black;color:white}
 footer{margin-top:auto;border-top:.45cqw solid;padding-top:3cqw;justify-content:center;font:4.3cqw Arial,sans-serif}
@@ -46,7 +46,9 @@ a{color:inherit}
 const $=id=>document.getElementById(id);
 const preferences=[
  {section:'Reading',name:'Resume on boot',values:['On','Off'],help:'Open the last book on startup. Each book keeps its place either way.'},
- {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Fast','Full'],help:'Standard uses four local cleaning cycles. Book pages still refresh fully.'},
+ {name:'Page refresh',values:['Full','Reduced flash','Fast'],help:'Full clears and redraws every page in grayscale.'},
+ {name:'Full refresh after',values:['10 pages','20 pages','1 page','3 pages','5 pages'],help:'After this many partial turns the next page gets a full refresh.'},
+ {section:'Display',name:'Menu refresh',values:['Standard','Reduced flash','Fast','Full'],help:'Standard uses four local cleaning cycles.'},
  {name:'Full refresh after',values:['10 updates','5 updates','3 updates','1 update'],help:'Clear the whole screen on the next change after this many partial updates.'},
  {name:'Refresh now',help:'Clear the whole screen once and redraw Settings.'},
  {name:'Deep clean',help:'For persistent shadows. Review the cleaning steps before starting.'},
@@ -58,7 +60,7 @@ const choices=preferences.map(()=>0);
 let selected=0,confirming=false;
 const actions=[{name:'Cancel'},{name:'Start deep clean'}];
 const list=()=>confirming?actions:preferences;
-const disabled=i=>!confirming && i===2 && choices[1]===3;
+const disabled=i=>!confirming && ((i===2 && choices[1]===0)||(i===4 && choices[3]===3));
 function move(delta){
  const count=list().length;
  do{selected=(selected+count+delta)%count}while(disabled(selected));
@@ -73,7 +75,8 @@ function render(){
   html+='<button class="row '+(selected===i?'active':'')+'" data-index="'+i+'" '+(disabled(i)?'disabled':'')+'><span>'+row.name+'</span><span>'+value+'</span></button>';
  });
  let help=list()[selected].help;
- if(!confirming && selected===1)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Experimental black and white menus. Shadows may build up.','Clear and redraw the whole screen for each menu change.'][choices[1]];
+ if(!confirming && selected===1)help=[help,'Grayscale with one local cleaning cycle. Hold 4 sec to refresh.','Experimental black and white pages. Hold 4 sec to refresh.'][choices[1]];
+ if(!confirming && selected===3)help=[help,'Try one local cleaning cycle. Less flashing may leave more shadows.','Experimental black and white menus. Shadows may build up.','Clear and redraw the whole screen for each menu change.'][choices[3]];
  if(help)html+='<div id="help">'+help+'</div>';
  $('screen').innerHTML=html+'<footer>Up / Down &nbsp; · &nbsp; Press to '+(list()[selected].values?'change':'select')+'</footer>';
 }
@@ -82,14 +85,14 @@ function activate(){
  let note='';
  if(confirming){
   note=selected?'Simulated deep clean complete. The partial refresh counter resets.':'Cancelled. No cleaning performed.';
-  confirming=false;selected=4;
+  confirming=false;selected=6;
  }else if(item.values){
   choices[selected]=(choices[selected]+1)%item.values.length;
   note=item.name+' · '+item.values[choices[selected]];
- }else if(selected===4){
+ }else if(selected===6){
   confirming=true;selected=0;note='Confirm or cancel with the wheel.';
- }else if(selected===3)note='Simulated full refresh. The partial refresh counter resets.';
- else if(selected===6)note='The reader would return to the previous view and enter deep sleep.';
+ }else if(selected===5)note='Simulated full refresh. The partial refresh counter resets.';
+ else if(selected===8)note='The reader would return to the previous view and enter deep sleep.';
  else note='The reader would return to the previous view with your settings saved.';
  $('status').textContent=note;
  render();
