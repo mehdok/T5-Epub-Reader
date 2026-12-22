@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library · Grid preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edece6;color:#242c29;font:16px/1.5 system-ui,sans-serif}
+main{width:min(980px,95vw);margin:auto;min-height:100vh;display:flex;align-items:center;justify-content:center;gap:6vw;padding:26px 0}
+section{max-width:316px}
+h1{font:normal 48px/1.1 Georgia,serif;margin:12px 0}
+p{margin:12px 0;color:#46524c}
+small{font-weight:650;letter-spacing:2px;color:#226044}
+img{display:block;width:min(540px,50vh,50vw);box-shadow:0 12px 32px #0002;outline:9px solid #252b29;border-radius:2px;cursor:pointer}
+img.native{width:540px;max-width:94vw}
+fieldset{border:0;margin:22px 0;padding:0;display:flex;gap:5px}
+legend{font-size:14px;font-weight:650;padding:0;margin:0 0 6px}
+button{background:#fff;border:1px solid #bec5be;border-radius:7px;flex:1;padding:10px 6px;font:inherit;cursor:pointer;color:inherit}
+button[aria-pressed=true]{background:#184e3a;color:white;border-color:#184e3a}
+button:focus-visible{outline:3px solid #b67423}
+footer{border-top:1px solid #bbc1b9;padding-top:14px;font-size:14px}
+@media(max-width:740px){main{flex-direction:column;gap:32px}img{width:min(86vw,440px)}section{max-width:92vw}fieldset{margin:12px 0}h1{font-size:36px}}
+</style>
+<main>
+<section>
+<small>READER &nbsp; / &nbsp; 540 × 960</small>
+<h1>Library grid</h1>
+<p>Compare 180 × 270 covers. Use ↑ and ↓ or click a book to move the selection.</p>
+<fieldset id="mode"><legend>Cover rendering</legend><button>16 shades</button><button>Dithered</button></fieldset>
+<fieldset id="size"><legend>Library</legend><button>Two books</button><button>Four books</button></fieldset>
+<fieldset id="zoom"><legend>Preview size</legend><button>Fit screen</button><button>Actual size</button></fieldset>
+<fieldset><legend>Wheel</legend><button id="prev">↑ Up</button><button id="next">↓ Down</button></fieldset>
+<footer>Selection only. Chapters and battery are examples. The lower pair demonstrates books without cover art.</footer>
+</section>
+<img id="panel" alt="Reader library grid" width="540" style="height:auto">
+</main>
+<script>
+const frames = /*FRAMES*/;
+let count=4, mono=0, focusIndex=0, zoom=0;
+const panel=document.getElementById('panel');
+function render(){
+  const index=(count===2?0:10)+mono*(count+3)+focusIndex;
+  panel.src='data:image/png;base64,'+frames[index];
+  panel.classList.toggle('native',Boolean(zoom));
+  panel.alt='Library with '+count+' books. Selected '+(focusIndex<count?'book '+(focusIndex+1):['Wi-Fi','Settings','Rescan'][focusIndex-count]);
+  for(const [id,value] of [['mode',mono],['size',count===4?1:0],['zoom',zoom]])
+    document.querySelectorAll('#'+id+' button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===value)));
+}
+function move(delta){focusIndex=(focusIndex+delta+count+3)%(count+3);render()}
+document.getElementById('prev').onclick=()=>move(-1);
+document.getElementById('next').onclick=()=>move(1);
+for(const id of ['mode','size','zoom'])
+  document.querySelectorAll('#'+id+' button').forEach((b,i)=>b.onclick=()=>{
+    if(id==='mode')mono=i;
+    if(id==='size'){count=i?4:2;focusIndex=0}
+    if(id==='zoom')zoom=i;
+    render();
+  });
+document.addEventListener('keydown',e=>{
+  if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();move(e.key==='ArrowDown'?1:-1)}
+});
+panel.onclick=e=>{
+  const x=e.offsetX*540/panel.clientWidth,y=e.offsetY*960/panel.clientHeight;
+  if(y>=835&&y<909)focusIndex=count+Math.max(0,Math.min(2,Math.floor((x-30)/160)));
+  else if(y>=100&&y<835)focusIndex=(x>=270?1:0)+(count===4&&y>=464?2:0);
+  render();
+};
+render();
+</script>
+</html>
