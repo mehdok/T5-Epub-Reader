@@ -130,5 +130,27 @@ int main(void)
     assert(settings_save_session(&boot) == ESP_OK);
     boot = settings_load_session();
     assert(boot.page_refresh == PAGE_FAST && boot.page_limit == 20 && boot.partial_limit == 5);
+    typedef struct {
+        uint32_t version, sequence;
+        char path[280];
+        uint32_t reading, resume_on_boot, sleep_seconds, menu_refresh, partial_limit;
+        uint32_t page_refresh, page_limit, crc;
+    } v4_record_t;
+    v4_record_t v4 = {4, 103, "other.epub", 1, 1, 30, MENU_FAST, 5, PAGE_FAST, 20, 0};
+    v4.crc = esp_rom_crc32_le(0, (const uint8_t *)&v4, offsetof(v4_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&v4, sizeof(v4), 1, legacy) == 1 && !fclose(legacy));
+    boot = settings_load_session();
+    const reading_style_t defaults = READING_DEFAULTS, custom = {5, 2, 1, 2, 2, 3};
+    assert(!memcmp(boot.style, defaults, sizeof(defaults)));
+    assert(boot.page_refresh == PAGE_FAST && boot.page_limit == 20 && boot.partial_limit == 5);
+    memcpy(boot.style, custom, sizeof(custom));
+    assert(settings_save_session(&boot) == ESP_OK);
+    boot = settings_load_session();
+    assert(!memcmp(boot.style, custom, sizeof(custom)) && settings_load(boot.path).offset == 101);
+    boot.style[TYPE_SIZE] = 3;
+    assert(settings_save_session(&boot) == ESP_FAIL);
+    boot = settings_load_session();
+    assert(!memcmp(boot.style, custom, sizeof(custom)));
     puts("Session migration, display preferences and failed save retry passed");
 }

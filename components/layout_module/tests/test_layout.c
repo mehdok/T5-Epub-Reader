@@ -133,6 +133,12 @@ static void test_typography(void)
         typography_move(&v, 1);
         assert(!v.choice[field]);
     }
+    v.field = TYPE_FIELDS;
+    typography_move(&v, -1);
+    assert(v.field == TYPE_INK);
+    v.field = TYPE_FIELDS;
+    typography_move(&v, 1);
+    assert(v.field == TYPE_FACE);
     const char *sample = "The quick brown fox. Café — “Is it 1 or I?”";
     for (unsigned face = 0; face < 6; ++face) {
         v.choice[TYPE_FACE] = face;

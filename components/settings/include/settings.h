@@ -1,5 +1,6 @@
 #pragma once
 #include "app_types.h"
+#include "reading_style.h"
 #include "esp_err.h"
 // One-based chapter for the library. Zero means no checkpoint.
 unsigned settings_saved_chapter(const char *path);
@@ -20,6 +21,7 @@ typedef struct {
     uint32_t partial_limit; // Zero inherits the build default.
     uint32_t page_refresh;
     uint32_t page_limit;
+    reading_style_t style;
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

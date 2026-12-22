@@ -9,6 +9,16 @@ static uint8_t page[LAYOUT_PAGE_BYTES], other[LAYOUT_PAGE_BYTES];
 int main(void)
 {
     reader_session_t session = {.page_limit = 10, .sleep_seconds = 10, .resume_on_boot = 1};
+    reading_style_t style;
+    session.page_refresh = PAGE_FAST;
+    book_style(&session, 10, style);
+    assert(style[TYPE_INK] == 2 && !session.style[TYPE_INK]);
+    book_style(&session, 0, style);
+    assert(!style[TYPE_INK]);
+    session.page_refresh = PAGE_FULL;
+    session.style[TYPE_INK] = 3;
+    book_style(&session, 10, style);
+    assert(style[TYPE_INK] == 3);
     settings_menu_t m = {0};
     menu_move(&m, -1, &session, 10);
     assert(m.option == OPT_DONE);

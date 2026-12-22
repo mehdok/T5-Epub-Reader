@@ -105,7 +105,7 @@ static FILE *session_slot(unsigned slot, const char *mode)
     return fopen(slot ? READER_PROGRESS_DIR "/session.rd1" : READER_PROGRESS_DIR "/session.rd0", mode);
 }
 
-enum { SESSION_VERSION = 4, DEFAULT_SLEEP_SECONDS = 10 };
+enum { SESSION_VERSION = 5, DEFAULT_SLEEP_SECONDS = 10 };
 
 static bool read_session(FILE *file, session_record_t *r)
 {
@@ -113,16 +113,26 @@ static bool read_session(FILE *file, session_record_t *r)
     const size_t prefix = offsetof(session_record_t, session.menu_refresh);
     if (fread(r, 1, prefix, file) != prefix || !r->version || r->version > SESSION_VERSION)
         return false;
-    // Version 3 added menu preferences. Its CRC precedes the new page fields.
-    size_t size = r->version <= 2 ? prefix : r->version == 3 ?
-                  offsetof(session_record_t, session.page_refresh) : offsetof(session_record_t, crc);
+    // Each version appended fields immediately before the trailing CRC.
+    static const size_t sizes[SESSION_VERSION + 1] = {
+        [1] = offsetof(session_record_t, session.menu_refresh),
+        [2] = offsetof(session_record_t, session.menu_refresh),
+        [3] = offsetof(session_record_t, session.page_refresh),
+        [4] = offsetof(session_record_t, session.style),
+        [5] = offsetof(session_record_t, crc),
+    };
+    size_t size = sizes[r->version];
     uint8_t *bytes = (uint8_t *)r;
     if (fread(bytes + prefix, 1, size - prefix, file) != size - prefix ||
         fread(&r->crc, sizeof(r->crc), 1, file) != 1 ||
         r->crc != esp_rom_crc32_le(0, bytes, size)) return false;
     if (r->version < 4) r->session.page_limit = 10;
+    if (r->version < 5) {
+        const reading_style_t defaults = READING_DEFAULTS;
+        memcpy(r->session.style, defaults, sizeof(defaults));
+    }
     const reader_session_t *s = &r->session;
-    return !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
+    return style_valid(s->style) && !s->path[sizeof(s->path) - 1] && s->sleep_seconds <= 3600 &&
            s->reading <= 1 && s->resume_on_boot <= 1 && s->menu_refresh <= MENU_FAST &&
            (s->partial_limit == 0 || s->partial_limit == 1 || s->partial_limit == 3 ||
             s->partial_limit == 5 || s->partial_limit == 10) &&
@@ -135,7 +145,8 @@ static session_record_t latest_session(void)
 {
     session_record_t best = {
         .version = SESSION_VERSION,
-        .session = {.resume_on_boot = 1, .sleep_seconds = DEFAULT_SLEEP_SECONDS, .page_limit = 10},
+        .session = {.resume_on_boot = 1, .sleep_seconds = DEFAULT_SLEEP_SECONDS, .page_limit = 10,
+                    .style = READING_DEFAULTS},
     };
     for (unsigned slot = 0; slot < 2; ++slot) {
         FILE *file = session_slot(slot, "rb");
@@ -160,6 +171,7 @@ reader_session_t settings_load_session(void)
 esp_err_t settings_save_session(const reader_session_t *session)
 {
     if (mkdir(READER_PROGRESS_DIR, 0755) != 0 && errno != EEXIST) return ESP_FAIL;
+    if (!style_valid(session->style)) return ESP_FAIL;
     session_record_t r = latest_session();
     if (r.version == SESSION_VERSION && r.sequence && memcmp(&r.session, session, sizeof(*session)) == 0) return ESP_OK;
     r.version = SESSION_VERSION;

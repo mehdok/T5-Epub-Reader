@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 layout=components/layout_module
 compile() {
     cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-       -I"$layout/include" -I"$layout/private_include" "$layout/layout_module.c" "$@"
+       -Icomponents/app_types/include -I"$layout/include" -I"$layout/private_include" "$layout/layout_module.c" "$@"
 }
 compile "$layout/tests/test_layout.c" -o "$tmp/layout"
 "$tmp/layout"

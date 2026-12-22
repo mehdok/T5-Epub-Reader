@@ -19,6 +19,17 @@ static inline unsigned page_limit(const reader_session_t *s, unsigned build_limi
     return s->page_limit;
 }
 
+static inline bool fast_pages(const reader_session_t *s, unsigned build_limit)
+{
+    return page_limit(s, build_limit) && s->page_refresh == PAGE_FAST;
+}
+
+static inline void book_style(const reader_session_t *s, unsigned build_limit, reading_style_t out)
+{
+    for (unsigned i = 0; i < TYPE_FIELDS; ++i) out[i] = s->style[i];
+    out[TYPE_INK] = style_ink(s->style, fast_pages(s, build_limit));
+}
+
 static inline void menu_move(settings_menu_t *menu, int direction, const reader_session_t *s,
                              unsigned build_limit)
 {

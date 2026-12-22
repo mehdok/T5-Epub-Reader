@@ -1,12 +1,15 @@
 #pragma once
-#include <stdint.h>
+#include "reading_style.h"
+#include <stddef.h>
 
-enum { TYPE_FACE, TYPE_SIZE, TYPE_WEIGHT, TYPE_LEADING, TYPE_MARGIN, TYPE_INK, TYPE_FIELDS };
 typedef struct {
     unsigned field;
-    unsigned choice[TYPE_FIELDS];
+    reading_style_t choice;
+    bool fast;
 } typography_t;
 
-// A zero ink choice preserves grayscale. Monochrome thresholds are 6, 8 and 10.
+// A NULL framebuffer measures the same page without drawing.
+size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
+                           const char *footer, const reading_style_t style);
 void typography_move(typography_t *view, int direction);
 void layout_typography(uint8_t *pixels, const typography_t *view, const char *sample);

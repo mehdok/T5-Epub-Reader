@@ -143,11 +143,10 @@ static unsigned neighbor(int delta)
     return (current + 3 + delta) % 3;
 }
 
-static void cache_page(unsigned slot, int relative, bool monochrome)
+static void cache_page(unsigned slot, int relative)
 {
     uint8_t *pixels = display_manager_slot(slot);
     app_reader_render(pixels, relative);
-    if (monochrome) layout_monochrome(pixels);
     cached[slot] = true;
 }
 
@@ -160,8 +159,8 @@ static void present_page(int direction, int64_t start)
         cached[neighbor(direction)] = false;
     }
     unsigned limit = page_limit(&session, CONFIG_READER_PARTIAL_LIMIT);
-    bool fast = limit && session.page_refresh == PAGE_FAST;
-    if (!cached[current]) cache_page(current, 0, fast);
+    bool fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT);
+    if (!cached[current]) cache_page(current, 0);
     display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
         .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
     });
@@ -169,7 +168,7 @@ static void present_page(int direction, int64_t start)
     for (int delta = 1; delta >= -1; delta -= 2) {
         unsigned slot = neighbor(delta);
         if (!cached[slot] && app_reader_has_page(delta)) {
-            cache_page(slot, delta, fast);
+            cache_page(slot, delta);
         }
     }
     esp_err_t err = display_manager_wait();
@@ -188,7 +187,9 @@ static bool open_selected(int64_t start)
 {
     focus = selected % LIBRARY_ROWS;
     const char *path = library->path[selected];
-    esp_err_t err = app_reader_open(path, settings_load(path));
+    reading_style_t style;
+    book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
+    esp_err_t err = app_reader_open(path, settings_load(path), style);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Open failed: %s", esp_err_to_name(err));
         return false;
@@ -227,7 +228,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Open the last book on startup. Each book keeps its place.",
         "Full clears and redraws every page in grayscale.",
         "After this many partial turns the next page gets a full refresh.",
-        "Compare fonts on a sample. Reading settings stay unchanged.",
+        "Preview fonts. Choose Apply to all books to save.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
         "Clear the entire screen once and redraw Settings.",
@@ -275,7 +276,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     if (controls.preview) {
         layout_typography(display_manager_slot(0), &preview, reading ? app_reader_sample() : NULL);
         // Keep the selected threshold intact even if menu navigation uses Fast.
-        if (!preview.choice[TYPE_INK]) options.limit = 0;
+        if (!style_ink(preview.choice, preview.fast)) options.limit = 0;
         display_manager_submit_view(0, start, DISPLAY_TYPOGRAPHY, options);
         return display_manager_wait();
     }
@@ -306,8 +307,12 @@ static void open_settings(int64_t start)
 static void close_settings(int64_t start)
 {
     menu = false;
-    if (reading) present_page(0, start);
-    else show_library(start);
+    if (reading) {
+        reading_style_t style;
+        book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
+        app_reader_reflow(style);
+        present_page(0, start);
+    } else show_library(start);
 }
 
 static void enter_sleep(bool manual)
@@ -342,10 +347,16 @@ static void handle_settings(app_event_t e)
     if (controls.preview) {
         if (e.key == KEY_NEXT || e.key == KEY_PREV)
             typography_move(&preview, e.key == KEY_NEXT ? 1 : -1);
-        else if (e.key == KEY_SELECT)
-            preview.field = (preview.field + 1) % TYPE_FIELDS;
-        else
+        else if (e.key != KEY_SELECT)
             controls.preview = false;
+        else if (preview.field < TYPE_FIELDS)
+            ++preview.field;
+        else {
+            memcpy(session.style, preview.choice, sizeof(session.style));
+            pending_session = true;
+            controls.preview = false;
+            checkpoint();
+        }
     } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
     } else if (controls.confirming) {
@@ -359,10 +370,8 @@ static void handle_settings(app_event_t e)
         return;
     } else if (controls.option == OPT_TYPOGRAPHY) {
         controls.preview = true;
-        preview = (typography_t){.choice = {
-            [TYPE_SIZE] = 1, [TYPE_LEADING] = 1, [TYPE_MARGIN] = 1,
-            [TYPE_INK] = session.page_refresh == PAGE_FAST && CONFIG_READER_PARTIAL_LIMIT ? 2 : 0,
-        }};
+        preview = (typography_t){.fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT)};
+        memcpy(preview.choice, session.style, sizeof(preview.choice));
     } else if (controls.option == OPT_SLEEP) {
         enter_sleep(true);
         return;

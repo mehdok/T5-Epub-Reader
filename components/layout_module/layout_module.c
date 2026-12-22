@@ -12,7 +12,6 @@ enum {
     TEXT_WIDTH = LAYOUT_NATIVE_HEIGHT - 2 * MARGIN,
     FIRST_BASELINE = 52,
     LAST_BASELINE = 881,
-    LINE_HEIGHT = 36,
     PARAGRAPH_GAP = 9,
     BATTERY_X = LAYOUT_NATIVE_HEIGHT - MARGIN - 44,
     FOOTER_RULE = 909,
@@ -292,22 +291,59 @@ static void draw_line(uint8_t *pixels, line_t line, int x, int baseline)
     draw_font(pixels, line, x, baseline, ui_font, false);
 }
 
+typedef struct {
+    const font_t *font;
+    int size, step, margin;
+    bool heavy;
+} body_t;
+
+static body_t body_style(const reading_style_t c)
+{
+    int size = 23 + 4 * c[TYPE_SIZE];
+    return (body_t){
+        .font = &faces[c[TYPE_FACE]][c[TYPE_SIZE]], .size = size,
+        .step = size + 5 + 4 * c[TYPE_LEADING], .margin = 18 + 16 * c[TYPE_MARGIN],
+        .heavy = c[TYPE_WEIGHT],
+    };
+}
+
+static const char *body_text(uint8_t *pixels, const char *cursor, body_t body, int y, int bottom)
+{
+    int width = LAYOUT_NATIVE_HEIGHT - 2 * body.margin;
+    while (*cursor && y <= bottom) {
+        line_t line = measure_font(cursor, width, body.font);
+        if (pixels) draw_font(pixels, line, body.margin, y, body.font, body.heavy);
+        cursor = line.next;
+        y += body.step + line.paragraph_gap;
+    }
+    return skip_horizontal_space(cursor);
+}
+
+static void apply_ink(uint8_t *pixels, unsigned ink_choice)
+{
+    if (!ink_choice) return;
+    if (ink_choice == 2) {
+        layout_monochrome(pixels);
+        return;
+    }
+    unsigned cutoff = 4 + 2 * ink_choice;
+    for (size_t i = 0; i < LAYOUT_PAGE_BYTES; ++i) {
+        unsigned pair = pixels[i];
+        pixels[i] = ((pair & 15) >= cutoff ? 15 : 0) | ((pair >> 4) >= cutoff ? 240 : 0);
+    }
+}
+
 size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *footer)
 {
-    if (pixels != NULL) {
-        memset(pixels, 0xff, LAYOUT_PAGE_BYTES);
-    }
+    static const reading_style_t defaults = READING_DEFAULTS;
+    return layout_reading_page(pixels, text, offset, footer, defaults);
+}
 
-    const char *cursor = text + offset;
-    int baseline = FIRST_BASELINE;
-    while (*cursor != '\0' && baseline <= LAST_BASELINE) {
-        line_t line = measure_line(cursor, TEXT_WIDTH);
-        if (pixels != NULL) {
-            draw_line(pixels, line, MARGIN, baseline);
-        }
-        cursor = line.next;
-        baseline += LINE_HEIGHT + line.paragraph_gap;
-    }
+size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
+                           const char *footer, const reading_style_t style)
+{
+    if (pixels) memset(pixels, 0xff, LAYOUT_PAGE_BYTES);
+    const char *cursor = body_text(pixels, text + offset, body_style(style), FIRST_BASELINE, LAST_BASELINE);
 
     if (pixels != NULL && footer != NULL && *footer != '\0') {
         for (int x = MARGIN; x < LAYOUT_NATIVE_HEIGHT - MARGIN; ++x) {
@@ -318,7 +354,8 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
         if (x + line.width > BATTERY_X - 10) x = BATTERY_X - 10 - line.width;
         draw_line(pixels, line, x, FOOTER_BASELINE);
     }
-    return (size_t)(skip_horizontal_space(cursor) - text);
+    if (pixels) apply_ink(pixels, style[TYPE_INK]);
+    return (size_t)(cursor - text);
 }
 
 static void battery_at(uint8_t *pixels, int mv, int top)
@@ -517,9 +554,12 @@ void layout_monochrome(uint8_t *pixels)
 
 void typography_move(typography_t *view, int direction)
 {
-    static const unsigned counts[TYPE_FIELDS] = {6, 3, 2, 3, 3, 4};
-    unsigned n = counts[view->field];
-    unsigned *choice = &view->choice[view->field];
+    if (view->field == TYPE_FIELDS) {
+        view->field = direction < 0 ? TYPE_INK : TYPE_FACE;
+        return;
+    }
+    unsigned n = style_count(view->field);
+    uint32_t *choice = &view->choice[view->field];
     *choice = (*choice + n + direction) % n;
 }
 
@@ -529,44 +569,33 @@ void layout_typography(uint8_t *p, const typography_t *view, const char *sample)
         "Libre Baskerville", "Literata", "Bitter", "Charis SIL", "Source Serif 4", "Atkinson Hyperlegible"
     };
     static const char *const labels[] = {"Font", "Size", "Weight", "Line spacing", "Margins", "Ink"};
-    static const char *const ink_names[] = {"Grayscale", "Mono 6", "Mono 8", "Mono 10"};
+    static const char *const ink_names[] = {NULL, "Mono 6", "Mono 8", "Mono 10"};
     static const char fallback[] =
         "At dawn the ferry slipped out of the harbour. From the upper deck, Nell could see "
         "the first lights in the village and a fox picking its way across the frozen beach.\n"
         "“Is that our island?” she asked. The captain smiled and pointed to a thin blue line "
         "where the sea met the sky. By noon they would be there.";
-    const unsigned *c = view->choice;
-    const font_t *font = &faces[c[TYPE_FACE]][c[TYPE_SIZE]];
-    int size = 23 + 4 * c[TYPE_SIZE];
-    int step = size + 5 + 4 * c[TYPE_LEADING];
-    int margin = 18 + 16 * c[TYPE_MARGIN];
+    const uint32_t *c = view->choice;
+    body_t body = body_style(c);
+    const char *ink_label = c[TYPE_INK] ? ink_names[c[TYPE_INK]] :
+                            view->fast ? "Auto (Mono 8)" : "Auto (gray)";
     char size_label[16], step_label[16], margin_label[16];
-    snprintf(size_label, sizeof(size_label), "%d px", size);
-    snprintf(step_label, sizeof(step_label), "%d px", step);
-    snprintf(margin_label, sizeof(margin_label), "%d px", margin);
+    snprintf(size_label, sizeof(size_label), "%d px", body.size);
+    snprintf(step_label, sizeof(step_label), "%d px", body.step);
+    snprintf(margin_label, sizeof(margin_label), "%d px", body.margin);
     const char *values[] = {names[c[TYPE_FACE]], size_label, c[TYPE_WEIGHT] ? "Heavier" : "Regular",
-                            step_label, margin_label, ink_names[c[TYPE_INK]]};
+                            step_label, margin_label, ink_label};
 
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
     heading(p, "Type lab");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     const char *cursor = sample && *sample ? sample : fallback;
-    for (int y = 149; *cursor && y <= 510; ) {
-        line_t line = measure_font(cursor, LAYOUT_NATIVE_HEIGHT - 2 * margin, font);
-        draw_font(p, line, margin, y, font, c[TYPE_WEIGHT]);
-        cursor = line.next;
-        y += step + line.paragraph_gap;
-    }
+    body_text(p, cursor, body, 149, 510);
     ink(p, MARGIN, 536, TEXT_WIDTH, 2);
     for (unsigned i = 0; i < TYPE_FIELDS; ++i)
         settings_row(p, 540 + i * 50, labels[i], values[i], i == view->field);
-    centered(p, "Turn to adjust    Tap for next", 270, 883);
-    centered(p, "Hold 1 sec to exit preview", 270, 933);
-    if (c[TYPE_INK]) {
-        unsigned cutoff = 4 + 2 * c[TYPE_INK];
-        for (size_t i = 0; i < LAYOUT_PAGE_BYTES; ++i) {
-            unsigned pair = p[i];
-            p[i] = ((pair & 15) >= cutoff ? 15 : 0) | ((pair >> 4) >= cutoff ? 240 : 0);
-        }
-    }
+    settings_row(p, 840, "Apply to all books", ">", view->field == TYPE_FIELDS);
+    centered(p, view->field == TYPE_FIELDS ? "Tap to save    Hold to cancel" :
+             "Tap next    Hold 1s to cancel", 270, 933);
+    apply_ink(p, style_ink(c, view->fast));
 }
