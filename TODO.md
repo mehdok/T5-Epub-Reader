@@ -34,7 +34,8 @@
 - [x] Replace the fixed library and progress arrays with a growable PSRAM catalog. Remove the matching upload limit.
 - [x] Cache EPUB titles, authors, thumbnails and contents on microSD. Keep cleaned filenames and the book icon as fallbacks.
 - [ ] Measure cold and warm library loads, wake, free PSRAM and selection latency on hardware at 100, 500, 1,000 and 5,000 books. Verify direct copies, web edits and resume beyond book 64.
-- [ ] Design wheel controls for sorting and searching before exposing the manager APIs. Review the need for SQLite after hardware measurements.
+- [x] Add Settings → Library with List and Grid, grayscale or dithered covers, sort order and progress labels.
+- [ ] Design wheel controls for library search. Review the need for SQLite after hardware measurements.
 - [ ] Design a cache cleanup action that preserves all reading positions and settings.
 - [x] Draft the [reading menu and contents design](docs/reading-ux.md) and [interactive preview](docs/reading-preview.html).
 - [x] Review the centre tap, current-section behaviour and list navigation before firmware work.

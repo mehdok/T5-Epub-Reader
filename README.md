@@ -27,9 +27,18 @@ Replace PORT with the connected serial device. If the component manager cannot q
 
 ### Library
 
-The library grows in PSRAM and sorts books by filename. **Partial list** means the device could only load part of the directory. The web manager can still list files directly from the card. See [microSD storage](docs/storage.md) for capacity, backups and cache recovery.
+The library grows in PSRAM and sorts books by filename by default. **Partial list** means the device could only load part of the directory. The web manager can still list files directly from the card. See [microSD storage](docs/storage.md) for capacity, backups and cache recovery.
 
-The [library screen](docs/library-screen.png) shows five books at a time with titles, authors, cover thumbnails and **New** or the saved chapter. Missing titles fall back to cleaned filenames. A book icon replaces unavailable artwork. Opening a book resumes at its saved position.
+To enable Grid, open **Settings → Library → View**, press once to switch from List to Grid, then select **Done** twice. [Library settings](docs/library-settings.png) save automatically on microSD.
+
+| Library setting | Default | Choices |
+|---|---|---|
+| View | List | [List](docs/library-screen.png) shows five rows. Grid shows four 180 × 270 covers in two rows, with longer captions when only one row is needed. |
+| Cover quality | Grayscale | Keep 16 gray levels or select Dithered for black and white dots. This works independently of Menu refresh. |
+| Sort by | Filename | Cycle through Filename, Title and Author. The first metadata sort can take longer because it checks the entire catalog. |
+| Show progress | On | Show or hide New and saved chapter labels. Reading positions are saved either way. |
+
+Grid uses a black selection border. The wheel moves across each row from left to right, then through the available page controls and tools. Missing titles fall back to cleaned filenames. A missing cover gets a generated title card in Grid and a book icon in List. Older thumbnails rebuild from the EPUB when first displayed. The [offline preview](docs/grid/README.md) uses the firmware renderer.
 
 Move the wheel up or down and tap the centre to select a book, **Previous**, **Next**, **Wi-Fi**, **Settings** or **Rescan**. Moving up from the first row jumps to Rescan. The last selected book stays selected when you return from reading. On an empty card the initial action is Wi-Fi. On a missing card it is Rescan.
 
@@ -87,6 +96,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
 | Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
+| Library | List | Choose the view, cover quality, sort order and progress labels. |
 | Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |
 | Full refresh after (Display) | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
 | Refresh now | | Force a full clear and redraw of Settings, even when nothing changed. Try this first for shadows. |
@@ -129,7 +139,7 @@ Page and menu modes are independent. Both partial page modes allow dense changes
 
 In Standard and Reduced flash modes the library and settings use partial updates within the same view. The display task compares the next image with a 259,200-byte copy of the last successful image in PSRAM, including the battery icon. It skips identical images and groups changes into 16-pixel segments along native scan lines. The panel clears and redraws only those segments. Local flashing is expected. Screen changes, missing history and changes affecting more than half the segments use a full refresh. A failed partial transfer triggers one full retry.
 
-**Fast** converts the selected view to black and white. Each changed pixel gets a dark or light drive command in four scans without an intervening clear. Unchanged pixels receive no drive. A transition from a grayscale menu or a failed allocation of the 129,600-byte temporary PSRAM buffer can trigger a Reduced flash update. Screen changes, periodic cleanup and recovery still use full refreshes.
+**Fast** uses black and white for moving highlights. The library preserves grayscale covers. Grid moves a border around the artwork and changing library pages triggers a full redraw. Each changed pixel gets a dark or light drive command in four scans without an intervening clear. Unchanged pixels receive no drive. A transition from a grayscale menu or a failed allocation of the 129,600-byte temporary PSRAM buffer can trigger a Reduced flash update. Screen changes, periodic cleanup and recovery still use full refreshes.
 
 To compare modes, set **Settings → Menu refresh** to Fast, return to the library and alternate between two books. Look for `mode=fast` and compare `panel_us` with `mode=reduced` for the same moves. Check white text on the black highlight and the unselected row for shadows. If needed, use **Refresh now**, lower the cleanup interval or return to Reduced flash.
 

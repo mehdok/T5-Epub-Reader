@@ -29,7 +29,7 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | --- | --- |
 | Books | Put EPUBs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` (case insensitive). |
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
-| Session | The current v5 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings and global typography. The loader also accepts versions 1–4. |
+| Session | The current v6 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography and library preferences. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
 | Per-book progress | Each v1 record stores a zero-based linear spine index and a byte offset in normalized UTF-8 chapter text. Repagination uses that offset to find the passage. |
 | Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails and contents. |
 
@@ -41,23 +41,23 @@ The eight hexadecimal digits in a progress filename come from a CRC32 over the f
 
 The [library manager](../components/library_manager/include/library_manager.h) uses the directory as the source of truth. When resuming a book it checks the saved path and opens that file directly. Returning to the library triggers the deferred scan. If the file is missing or fails to open, the reader scans the directory and shows the library.
 
-A scan enumerates eligible files, sorts paths case-insensitively and reads the binary index sequentially. Only records matching a current path are used. The coordinator asks for five visible rows at a time. For each new row the manager checks file size and modification time before trusting metadata, loads progress separately and reads or generates a thumbnail. It keeps five thumbnails in PSRAM so wheel movement within the page avoids repeat decoding. Contents load when the reading menu opens. Filename, title and author sorting and substring search are available through the C API. The device UI currently uses filename order. Searching or sorting by metadata can cause additional EPUB reads.
+A scan enumerates eligible files, sorts paths case-insensitively and reads the binary index sequentially. Only records matching a current path are used. The coordinator asks for five list entries or four grid tiles at a time. For each new row the manager checks file size and modification time before trusting metadata, loads progress separately and reads or generates a thumbnail. It reserves five thumbnails in PSRAM (121,500 bytes) so wheel movement within the page avoids repeat decoding. Contents load when the reading menu opens. Filename, title and author sorting and substring search are available through the C API. Settings → Library exposes all three sort orders. Search is available through the C API. Searching or sorting by metadata can cause additional EPUB reads.
 
 The catalog grows with available PSRAM. Each entry needs roughly 560 bytes plus allocator and pointer overhead. The manager stops adding entries when free PSRAM falls below 3 MiB or allocation fails. Full paths must fit 280 bytes including the terminator. An incomplete scan displays **Partial list** and preserves the existing index. The web manager enumerates files independently during exclusive access to the card. Leaving Wi-Fi triggers a rescan.
 
-## Binary cache format, version 1
+## Binary cache formats
 
 See [cache.c](../components/library_manager/cache.c) for the serializer. Integers are unsigned little-endian. Each block ends with a four-byte CRC32 of that block's payload. String widths include a terminating zero. The identity occupies 288 bytes with the full device path in 280 bytes, file size in four bytes and modification time in four bytes. Asset filenames use the eight-digit hexadecimal CRC32 of the path without its terminator followed by size and modification time. The header verifies the full identity on read.
 
 | File under `reader/cache/` | Layout including checksums |
 | --- | --- |
 | `library.idx` | 12-byte header with ASCII `LIB`, version byte 1 and record count. Each 549-byte record holds identity, title (160), first creator (96), cover flag (1) and CRC (4). Only indexed books have records. |
-| `covers/<key>.bin` | 296-byte header with `IMG`, version, identity and CRC. A 2,352-byte bitmap plus CRC follows. Each of 84 rows has 56 grayscale pixels packed two per byte, left pixel in the high nibble. |
-| `toc/<key>.bin` | 296-byte header with `TOC`, version, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
+| `covers/<key>.bin` | 296-byte header with `IMG`, version 2, identity and CRC. A 24,300-byte bitmap plus CRC follows. Each of 270 rows has 180 grayscale pixels packed two per byte, left pixel in the high nibble. |
+| `toc/<key>.bin` | 296-byte header with `TOC`, version 1, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
 
-Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 56 × 84 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values directly into thumbnail bins. JPEG and other PNG formats use the [vendored C decoder](../components/library_manager/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon.
+Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 180 × 270 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values into one output row at a time. JPEG and other PNG formats use the [vendored C decoder](../components/library_manager/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon or a generated cover in Grid.
 
-The cache stores 16 shades of gray. Fast menu refresh applies Floyd–Steinberg dithering to each thumbnail before converting the rest of the menu to black and white. Switching modes reuses the same cache. A failed decode leaves no thumbnail file, so the reader retries when the library reloads.
+Version 1 cover files are replaced on demand. The index, contents and progress files remain compatible. The cache stores 16 shades of gray. List downsamples the grid artwork to 56 × 84. Dithered applies Floyd–Steinberg dithering at the selected display size. Switching modes reuses the same cache. A failed decode leaves no thumbnail file, so the reader retries when the library reloads.
 
 ### Recovery and maintenance
 
