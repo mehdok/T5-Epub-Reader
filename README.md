@@ -140,9 +140,9 @@ Open **Settings → Reading → Header**, turn the wheel to select a row and pre
 
 - **Progress** offers Chapter & page, Percentage, Page / total and Hidden. Percentage uses the current page divided by the book total, rounded down.
 - **Battery** offers Bars, Percentage, Voltage and Hidden on pages and in the image viewer. Percentage is a rough voltage estimate. USB can raise the reading even with the battery disconnected. Menus retain bars.
-- **Chapter title** shows the first marked heading in the current EPUB document if available. Long titles end with an ellipsis.
+- **Chapter title** shows the first marked heading in the current EPUB document, then falls back to its first contents label or chapter number. Long titles end with an ellipsis. To see the title alone, set Progress to Hidden and Chapter title to On.
 
-Page / total and Percentage count pages between input events while a book page is open. Until the count finishes, the reader shows chapter and page. The total appears on the next turn or redraw without an extra flash. Sleep and closing the book save partial counts for later. If counting fails or exceeds 2,048 spine documents, the reader keeps chapter and page.
+Page / total and Percentage count pages between input events while a book page is open. While counting, the header shows **Counting pages** or **Calculating %**. The reader redraws the current page once when counting finishes, following the selected refresh mode. Sleep and closing the book save partial counts for later. If counting fails or exceeds 2,048 spine documents, the header reports that the total or percentage is unavailable. Reopen the book to retry. Check the serial log for `pagination` warnings.
 
 Portrait and landscape have separate counts. Switching between landscape directions reuses the same count. Changing font, size, margins or spacing can require a new count. Your saved passage stays independent of those numbers. See [microSD storage](docs/storage.md) for the cache format.
 

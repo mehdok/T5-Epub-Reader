@@ -365,9 +365,9 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         static const char *const progress[] = {"Chapter & page", "Percentage", "Page / total", "Hidden"};
         static const char *const battery[] = {"Bars", "Percentage", "Voltage", "Hidden"};
         static const char *const hints[] = {
-            "Book totals are counted while you read. Chapter and page appear until counting finishes.",
+            "Percentage and Page / total update automatically after counting.",
             "Battery percentage is estimated from voltage. USB charging can raise the reading.",
-            "Show the first chapter heading when available. Long titles are shortened.",
+            "Show the first heading, contents label or chapter number.",
             "Return to Settings. Changes save automatically."
         };
         view = (settings_layout_t){
@@ -872,8 +872,12 @@ static void run(void *arg)
         } else if (flush_pending && !sharing) {
             flush_library();
         } else if (count && app_reader_count_step()) {
-            // Avoid an unsolicited panel flash. The next turn uses the new totals.
-            memset(cached, 0, sizeof(cached));
+            // Rebuild this page and its neighbors once, even if the user
+            // stays on the same passage until sleep.
+            unsigned current_page, total;
+            if (app_reader_progress(0, &current_page, &total))
+                ESP_LOGI(TAG, "Pagination ready: %u/%u", current_page, total);
+            ESP_ERROR_CHECK_WITHOUT_ABORT(draw_page(0, esp_timer_get_time(), DISPLAY_AUTO));
         }
     }
 }

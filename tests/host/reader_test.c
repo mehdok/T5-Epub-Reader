@@ -3,11 +3,13 @@
 #include "library_manager.h"
 #include "epub_rich.h"
 #include "layout_module.h"
+#include "rich_layout.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 static unsigned reads;
+static bool fail_count;
 esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t capacity)
 {
     assert(!strcmp(path, "fixture"));
@@ -38,6 +40,7 @@ esp_err_t library_contents_load(const char *path, epub_contents_t *toc)
     assert(!strcmp(path, "fixture"));
     memset(toc, 0, sizeof(*toc));
     toc->count = 5;
+    strcpy(toc->entries[0].label, "The shore");
     toc->entries[1] = (epub_section_t){.fragment = "sub", .offset = UINT32_MAX};
     toc->entries[2] = (epub_section_t){.fragment = "broken", .offset = UINT32_MAX};
     toc->entries[3].chapter = 1;
@@ -57,6 +60,7 @@ esp_err_t epub_read_document(const char *path, unsigned index, char *out, size_t
                              epub_contents_t *toc, rich_document_t *doc)
 {
     (void)doc;
+    if (fail_count) return ESP_FAIL;
     return epub_read_indexed(path,index,out,capacity,toc);
 }
 uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint)
@@ -68,6 +72,56 @@ esp_err_t epub_resource_chapter(const char *book, const char *path, unsigned *in
 {
     (void)book; (void)path; (void)index;
     return ESP_ERR_NOT_FOUND;
+}
+
+static void expect_header(const char *progress, const char *title)
+{
+    static uint8_t expected[LAYOUT_PAGE_BYTES], actual[LAYOUT_PAGE_BYTES];
+    const reading_style_t defaults = READING_DEFAULTS;
+    app_reader_render(actual, 0);
+    book_header_t h = {progress, title, BATTERY_BARS};
+    layout_document_page(expected, app_reader_sample(), 0, &h, defaults, NULL, NULL, PORTRAIT);
+    assert(!memcmp(expected, actual, sizeof(actual)));
+}
+
+static void test_header(void)
+{
+    const reading_style_t defaults = READING_DEFAULTS;
+    assert(app_reader_open("fixture", (location_t){0}, defaults, PORTRAIT) == ESP_OK);
+    expect_header("Chapter 1    Page 1", "");
+    header_preferences_t h = {.progress = PROGRESS_PAGES};
+    app_reader_set_header(h);
+    expect_header("Counting pages", "");
+    h.progress = PROGRESS_PERCENT;
+    app_reader_set_header(h);
+    expect_header("Calculating %", "");
+    fail_count = true;
+    assert(app_reader_count_step() && !app_reader_counting());
+    expect_header("% unavailable", "");
+    fail_count = false;
+    h.title = 1;
+    app_reader_set_header(h);
+    expect_header("Calculating %", "The shore");
+    unsigned updates = 0, current, total;
+    for (unsigned i = 0; i < 50 && app_reader_counting(); ++i)
+        updates += app_reader_count_step();
+    assert(updates == 1 && app_reader_progress(0, &current, &total) && current == 1);
+    char label[32];
+    snprintf(label, sizeof(label), "%u%%", 100/total);
+    expect_header(label, "The shore");
+    h.progress = PROGRESS_PAGES;
+    app_reader_set_header(h);
+    snprintf(label, sizeof(label), "1/%u", total);
+    expect_header(label, "The shore");
+    h.progress = PROGRESS_HIDDEN;
+    app_reader_set_header(h);
+    expect_header("", "The shore");
+    h.title = 0;
+    app_reader_set_header(h);
+    expect_header("", "");
+    assert(!app_reader_position().offset && !app_reader_position().chapter);
+    app_reader_close();
+    puts("Header modes, count completion, retry and contents title fallback passed");
 }
 
 int main(void)
@@ -161,6 +215,7 @@ int main(void)
     assert(app_reader_open("fixture", jump, large, PORTRAIT) == ESP_OK);
     assert(app_reader_contents() && app_reader_section() == 1);
     app_reader_release_contents();
+    test_header();
     puts("Section staging, exact heading jumps and display rollback passed");
     puts("Reader navigation, reflow, restored anchors and styled prefetch passed");
 }

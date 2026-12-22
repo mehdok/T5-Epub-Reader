@@ -4,6 +4,9 @@
 #include "rich_layout.h"
 #include "epub_rich.h"
 #include "esp_heap_caps.h"
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,13 +125,18 @@ void app_reader_set_header(header_preferences_t preferences)
     // Ink and weight change pixels only. Left and right have identical page breaks.
     uint32_t layout = (orientation != PORTRAIT) | (style[TYPE_FACE] << 1) | (style[TYPE_SIZE] << 5) |
                       (style[TYPE_LEADING] << 8) | (style[TYPE_MARGIN] << 11);
-    if (counts && needed && layout == count_layout) return;
+    if (counts && needed && layout == count_layout && !count_failed) return;
     app_reader_flush_counts();
     release_counts();
     if (!needed) return;
     count_layout = layout;
     counts = heap_caps_malloc(sizeof(*counts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (counts) library_pages_load(book, layout, counts);
+#ifdef ESP_PLATFORM
+    if (!counts) ESP_LOGW("pagination", "Cannot allocate page index");
+    else ESP_LOGI("pagination", "layout=%u documents=%u complete=%u", (unsigned)layout,
+                  (unsigned)counts->count, (unsigned)counts->complete);
+#endif
 }
 
 bool app_reader_counting(void)
@@ -136,15 +144,22 @@ bool app_reader_counting(void)
     return counts && !counts->complete && !staged && !count_failed;
 }
 
-// Never touch the visible document, page boundaries or raster. The coordinator
+// Keep the visible document and its page boundaries intact. The coordinator
 // lends us the staging buffer only between input events. If it is reclaimed,
 // reload the document at the last measured page on the next idle slice.
 bool app_reader_count_step(void)
 {
     if (!app_reader_counting()) return false;
     unsigned i = counts->count;
+    esp_err_t err = ESP_OK;
     if (!counting_document) {
-        esp_err_t err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+        err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+        if (err == ESP_ERR_NO_MEM && raster) {
+            // The displayed page already owns its pixels. Release the decoded
+            // figure before retrying a large chapter on the S3.
+            clear_raster();
+            err = epub_read_document(book, i, scratch, CHAPTER_BYTES, NULL, &pending);
+        }
         if (err == ESP_ERR_NOT_FOUND && i > chapter && !counts->offset && counts->ends[i-1]) {
             counts->complete = 1;
             count_dirty = true;
@@ -178,7 +193,11 @@ failed:
     epub_document_clear(&pending);
     counting_document = false;
     count_failed = true;
-    return false;
+#ifdef ESP_PLATFORM
+    ESP_LOGW("pagination", "Stopped at document %u, offset %u: %s", i+1, (unsigned)counts->offset,
+             err == ESP_OK ? "invalid page boundary or limit" : esp_err_to_name(err));
+#endif
+    return true;
 }
 
 bool app_reader_progress(int relative, unsigned *current, unsigned *total)
@@ -289,31 +308,68 @@ esp_err_t app_reader_turn(int direction)
     return load(book, chapter + direction, direction, direction < 0 ? UINT32_MAX : 0);
 }
 
+static const epub_contents_t *load_contents(void)
+{
+    if (!contents) {
+        contents = heap_caps_malloc(sizeof(*contents), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!contents || library_contents_load(book, contents) != ESP_OK) {
+            app_reader_release_contents();
+            return NULL;
+        }
+    }
+    return contents;
+}
+
+static void chapter_title(char *title, size_t capacity)
+{
+    for (unsigned i = 0; i < active.count; ++i) {
+        if (!active.runs[i].style.heading) continue;
+        const char *start = text + active.runs[i].start;
+        size_t n = strcspn(start, "\r\n");
+        if (!n) continue;
+        if (n >= capacity) {
+            n = capacity-1;
+            while (n && ((unsigned char)start[n] & 0xc0) == 0x80) --n;
+        }
+        memcpy(title, start, n);
+        title[n] = 0;
+        return;
+    }
+    // Read only the labels. Resolving anchors would overwrite the staging buffer.
+    const epub_contents_t *toc = load_contents();
+    if (toc && !toc->numbered) {
+        for (unsigned i = 0; i < toc->count; ++i) {
+            const epub_section_t *entry = &toc->entries[i];
+            if (entry->chapter == chapter && *entry->label) {
+                snprintf(title, capacity, "%s", entry->label);
+                return;
+            }
+        }
+    }
+    snprintf(title, capacity, "Chapter %u", chapter+1);
+}
+
 void app_reader_render(uint8_t *pixels, int relative)
 {
     unsigned target = page + relative;
     char progress[48] = "", title[160] = "";
-    if (header.title) {
-        for (unsigned i = 0; i < active.count; ++i) {
-            if (!active.runs[i].style.heading) continue;
-            const char *start = text + active.runs[i].start;
-            size_t n = strcspn(start, "\r\n");
-            if (n >= sizeof(title)) {
-                n = sizeof(title)-1;
-                while (n && ((unsigned char)start[n] & 0xc0) == 0x80) --n;
-            }
-            memcpy(title, start, n);
-            break;
-        }
-    }
+    if (header.title) chapter_title(title, sizeof(title));
     unsigned current, total;
-    if (app_reader_progress(relative, &current, &total)) {
-        if (header.progress == PROGRESS_PERCENT)
-            snprintf(progress, sizeof(progress), "%u%%", current*100/total);
-        else snprintf(progress, sizeof(progress), "%u/%u", current, total);
+    if (header.progress == PROGRESS_CHAPTER) {
+        if (*title) snprintf(progress, sizeof(progress), "Page %u", target+1);
+        else snprintf(progress, sizeof(progress), "Chapter %u    Page %u", chapter+1, target+1);
     } else if (header.progress != PROGRESS_HIDDEN) {
-        snprintf(progress, sizeof(progress), *title ? "Ch %u  p %u" : "Chapter %u    Page %u",
-                 chapter + 1, target + 1);
+        bool percent = header.progress == PROGRESS_PERCENT;
+        if (app_reader_progress(relative, &current, &total)) {
+            if (percent) snprintf(progress, sizeof(progress), "%u%%", current*100/total);
+            else snprintf(progress, sizeof(progress), "%u/%u", current, total);
+        } else {
+            // Staging a jump temporarily pauses the scan, it does not cancel it.
+            bool pending_count = counts && !count_failed && !counts->complete;
+            const char *status = pending_count ? (percent ? "Calculating %" : "Counting pages")
+                                               : (percent ? "% unavailable" : "Total unavailable");
+            snprintf(progress, sizeof(progress), "%s", status);
+        }
     }
     render(pixels, starts[target], &(book_header_t){progress, title, header.battery});
 }
@@ -338,13 +394,7 @@ void app_reader_release_contents(void)
 
 const epub_contents_t *app_reader_contents(void)
 {
-    if (!contents) {
-        contents = heap_caps_malloc(sizeof(*contents), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!contents || library_contents_load(book, contents) != ESP_OK) {
-            app_reader_release_contents();
-            return NULL;
-        }
-    }
+    if (!load_contents()) return NULL;
     // Read headings only on menu entry. Page turns never have to build an index.
     if (resolved_chapter != chapter && !staged) {
         for (unsigned i = 0; i < contents->count; ++i) {
