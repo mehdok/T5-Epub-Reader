@@ -19,13 +19,18 @@
 #include "stb_image.h"
 
 // Scale down with an area average, preserving the aspect ratio on white.
-bool cover_render(const char *image, size_t length, cover_bitmap_t *out)
+bool cover_render(char *image, size_t length, cover_bitmap_t *out)
 {
     if (!image || !length || length > 2U*1024*1024) return false;
     const unsigned char *src = (const unsigned char *)image;
     int w, h, channels;
     if (!stbi_info_from_memory(src, length, &w, &h, &channels) || w < 1 || h < 1 ||
-        w > 4096 || h > 4096 || w*h > 2200000) return false;
+        w > 4096 || h > 4096 || w*h > 5000000) return false;
+    if (length >= 33 && !memcmp(src, "\x89PNG\r\n\x1a\n", 8) &&
+        src[24] == 8 && (src[25] == 6 || (src[25] == 2 && channels == 3)) &&
+        src[28] == 0 && w >= COVER_WIDTH && h >= COVER_HEIGHT)
+        return cover_png((uint8_t *)image, length, w, h, out);
+    if (w*h > 2200000) return false;
     int stride = channels == 2 || channels == 4 ? 2 : 1;
     unsigned char *pixels = stbi_load_from_memory(src, length, &w, &h, &channels, stride);
     if (!pixels) return false;

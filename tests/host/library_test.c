@@ -72,8 +72,29 @@ static void scale(unsigned limit)
     }
 }
 
+static void check_png(const char *name, uint8_t expected)
+{
+    FILE *file = fopen(name, "rb");
+    assert(file && !fseek(file, 0, SEEK_END));
+    long length = ftell(file);
+    assert(length > 0);
+    char *data = malloc(length);
+    cover_bitmap_t art;
+    rewind(file);
+    assert(data && fread(data, length, 1, file) == 1);
+    assert(cover_render(data, length, &art));
+    for (unsigned i = 0; i < COVER_BYTES; ++i) assert(art.pixels[i] == expected);
+    rewind(file);
+    assert(fread(data, length, 1, file) == 1);
+    assert(!cover_render(data, length-1, &art));
+    fclose(file);
+    free(data);
+}
+
 int main(int argc, char **argv)
 {
+    check_png("large.png", 0x33);
+    check_png("alpha.png", 0x99);
     assert(mkdir("books",0755)==0);
     assert(library_rescan() == ESP_OK && !library_count());
     assert(!link("one.epub", BOOK_DIR ".ignored.epub"));
