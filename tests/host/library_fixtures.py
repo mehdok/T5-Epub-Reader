@@ -43,3 +43,18 @@ for name, width, height, color, pixel in [
     with open(name, "wb") as file:
         file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
                    + chunk(b"IDAT", data[:17]) + chunk(b"IDAT", data[17:]) + chunk(b"IEND", b""))
+
+with zipfile.ZipFile("technical.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>')
+    z.writestr("package.opf", """<package><manifest>
+        <item href="a.xhtml" id="a" media-type="application/xhtml+xml"/>
+        <item href="b.xhtml" id="b" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>""")
+    z.write("alpha.png", "art.png")
+    z.writestr("a.xhtml", """<html><body><img src="art.png" alt="Board"/>
+        <a href="b.xhtml#go">Jump</a><figcaption>Figure one</figcaption>
+        <h1>Test heading</h1><ol><li>One</li><li>Two</li></ol><hr/>
+        <pre>  a\n\n    b\n\tc</pre><p>legacy passage</p>"""
+        + "<p>Example with <strong>bold</strong> and <em>italic</em> words.</p>" * 32
+        + '<img src="missing.png" alt="Image description"/></body></html>')
+    z.writestr("b.xhtml", '<html><body><p>Before</p><p id="go">Destination</p></body></html>')

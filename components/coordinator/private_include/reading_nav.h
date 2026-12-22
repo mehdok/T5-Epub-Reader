@@ -2,10 +2,10 @@
 #include "reading_layout.h"
 #include "app_types.h"
 
-typedef enum { BOOK_PAGE, BOOK_MENU, BOOK_CONTENTS } book_view_t;
+typedef enum { BOOK_PAGE, BOOK_MENU, BOOK_CONTENTS, BOOK_ITEMS, BOOK_FIGURE } book_view_t;
 typedef struct {
     book_view_t view;
-    unsigned action, first, row;
+    unsigned action, first, row, zoom;
     int marked;
 } reading_nav_t;
 

@@ -22,3 +22,8 @@ unsigned app_reader_page_number(void);
 // After a successful stage, finish before any other navigation or chapter read.
 esp_err_t app_reader_stage_section(unsigned index);
 void app_reader_finish_section(bool displayed);
+unsigned app_reader_item_count(void);
+bool app_reader_item(unsigned index, char *label, size_t capacity);
+bool app_reader_figure(unsigned index, uint8_t *pixels, unsigned zoom);
+esp_err_t app_reader_stage_link(unsigned index);
+void app_reader_close(void);

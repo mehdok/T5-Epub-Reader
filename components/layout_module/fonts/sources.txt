@@ -4,3 +4,4 @@ bitter Bitter%5Bwght%5D.ttf
 charissil CharisSIL-Regular.ttf
 sourceserif4 SourceSerif4%5Bopsz,wght%5D.ttf
 atkinsonhyperlegible AtkinsonHyperlegible-Regular.ttf
+ibmplexmono IBMPlexMono-Regular.ttf

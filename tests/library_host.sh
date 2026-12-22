@@ -12,3 +12,14 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_DEFAULT_SOURCE
   -I"$epub/include" -I"$epub/private_include" "$lib"/*.c "$epub"/*.c tests/host/library_test.c -lz -o "$tmp/library"
 fixtures=$PWD/tests/host/library_fixtures.py
 (cd "$tmp" && python3 "$fixtures" && ./library "${1:-100}")
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE \
+  '-DBOOK_DIR="books/"' '-DREADER_CACHE_ROOT="reader"' \
+  -I"$epub/tests/host_include" -Itests/host -Icomponents/settings/include -Icomponents/app_types/include \
+  -Icomponents/storage_module/include -I"$lib/include" -I"$lib/private_include" -I"$lib/third_party" \
+  -Icomponents/layout_module/include -Icomponents/layout_module/private_include -Icomponents/app/include \
+  -I"$epub/include" -I"$epub/private_include" "$lib"/*.c "$epub"/*.c components/layout_module/layout_module.c \
+  components/app/app_reader.c tests/host/rich_reader_test.c -lz -o "$tmp/rich"
+(cd "$tmp" && ./rich)
+if [ -n "${2:-}" ]; then
+  (cd "$tmp" && ./rich "$2" "${3:-.}")
+fi

@@ -1,6 +1,6 @@
 #include "typography.h"
 #include "app_reader.h"
-#include "epub_module.h"
+#include "epub_rich.h"
 #include "layout_module.h"
 #include <assert.h>
 #include <stdio.h>
@@ -35,8 +35,26 @@ esp_err_t library_contents_load(const char *path, epub_contents_t *toc)
 esp_err_t epub_read_indexed(const char *path, unsigned index, char *out, size_t capacity,
                             epub_contents_t *toc)
 {
-    if (!index) toc->entries[1].offset = 43 * strlen("A long walk on the beach.\n");
+    if (toc && !index) toc->entries[1].offset = 43 * strlen("A long walk on the beach.\n");
     return epub_read_chapter(path, index, out, capacity);
+}
+
+void epub_document_clear(rich_document_t *doc) { *doc = (rich_document_t){0}; }
+esp_err_t epub_read_document(const char *path, unsigned index, char *out, size_t capacity,
+                             epub_contents_t *toc, rich_document_t *doc)
+{
+    (void)doc;
+    return epub_read_indexed(path,index,out,capacity,toc);
+}
+uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint)
+{
+    (void)book; (void)item; (void)paint;
+    return NULL;
+}
+esp_err_t epub_resource_chapter(const char *book, const char *path, unsigned *index)
+{
+    (void)book; (void)path; (void)index;
+    return ESP_ERR_NOT_FOUND;
 }
 
 int main(void)

@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { READ_CONTINUE, READ_CONTENTS, READ_TYPE, READ_REFRESH, READ_SETTINGS, READ_LIBRARY, READ_COUNT };
+enum { READ_CONTINUE, READ_CONTENTS, READ_TYPE, READ_ITEMS, READ_REFRESH, READ_SETTINGS, READ_LIBRARY, READ_COUNT };
 enum { TOC_ROWS = 7, TOC_PREVIOUS = TOC_ROWS, TOC_NEXT, TOC_BACK, TOC_END };
 
 typedef struct {
@@ -14,7 +14,7 @@ typedef struct {
     const char *title, *notice;
     unsigned first, count, focus;
     int marked;
-    bool numbered, truncated;
+    bool numbered, truncated, items;
     const char *labels[TOC_ROWS];
     bool nested[TOC_ROWS];
 } contents_layout_t;

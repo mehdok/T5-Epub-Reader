@@ -175,7 +175,7 @@ static void show_library(int64_t start)
     reading = false;
     nav.view = BOOK_PAGE;
     contents = NULL;
-    app_reader_release_contents();
+    app_reader_close();
     memset(cached, 0, sizeof(cached));
     unsigned first = selected - selected % library_slots();
     display_options_t options = display_options(DISPLAY_AUTO);
@@ -420,6 +420,15 @@ static void show_navigation(int64_t start, const char *notice)
     if (pending_progress || pending_session) notice = "Could not save your place. Check the card.";
     memset(cached, 0, sizeof(cached));
     display_view_t view;
+    if (nav.view == BOOK_FIGURE) {
+        if (app_reader_figure(nav.first+nav.row, display_manager_slot(0), nav.zoom)) {
+            display_manager_submit(0,start);
+            if (display_manager_wait() == ESP_OK) return;
+        }
+        nav.view = BOOK_ITEMS;
+        notice = "Cannot display this image.";
+    }
+    char items[TOC_ROWS][128];
     if (nav.view == BOOK_MENU) {
         reading_layout_t v = {
             .title = title, .focus = nav.action, .notice = notice,
@@ -434,7 +443,18 @@ static void show_navigation(int64_t start, const char *notice)
             .count = contents ? contents->count : 0, .marked = nav.marked,
             .numbered = contents && contents->numbered, .truncated = contents && contents->truncated,
         };
+        if (nav.view == BOOK_ITEMS) {
+            v.items = true;
+            v.count = app_reader_item_count();
+            v.marked = -1;
+            v.numbered = v.truncated = false;
+        }
         for (unsigned i = 0; i < TOC_ROWS && i + v.first < v.count; ++i) {
+            if (v.items) {
+                app_reader_item(i+v.first,items[i],sizeof(items[i]));
+                v.labels[i] = items[i];
+                continue;
+            }
             const epub_section_t *entry = &contents->entries[i + v.first];
             v.labels[i] = entry->label;
             v.nested[i] = entry->nested;
@@ -613,13 +633,41 @@ static void resume_book(int64_t start, bool jump, bool force)
 
 static void handle_navigation(app_event_t e)
 {
-    unsigned count = contents ? contents->count : 0;
+    unsigned count = nav.view == BOOK_ITEMS ? app_reader_item_count() : contents ? contents->count : 0;
     int64_t start = e.accepted_us;
+    if (nav.view == BOOK_FIGURE) {
+        if (e.key == KEY_NEXT || e.key == KEY_PREV) {
+            nav.zoom = nav.zoom ? 1+(nav.zoom-1+(e.key == KEY_NEXT ? 1 : 3))%4 :
+                       (e.key == KEY_NEXT ? 1 : 4);
+        } else if (e.key == KEY_SELECT && !nav.zoom) nav.zoom = 1;
+        else if (e.key == KEY_SELECT) nav.zoom = 0;
+        else nav.view = BOOK_ITEMS;
+        show_navigation(start,NULL);
+        return;
+    }
     if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         reading_move(&nav, count, e.key == KEY_NEXT ? 1 : -1);
-    } else if (nav.view == BOOK_CONTENTS) {
+    } else if (nav.view == BOOK_CONTENTS || nav.view == BOOK_ITEMS) {
         if (e.key != KEY_SELECT || nav.row == TOC_BACK) nav.view = BOOK_MENU;
         else if (nav.row >= TOC_ROWS) contents_group(&nav);
+        else if (nav.view == BOOK_ITEMS) {
+            unsigned index = nav.first+nav.row;
+            char label[128];
+            if (app_reader_item(index,label,sizeof(label))) {
+                nav.view = BOOK_FIGURE;
+                nav.zoom = 0;
+            } else {
+                if (!checkpoint() || app_reader_stage_link(index) != ESP_OK) {
+                    show_navigation(start,"Cannot open this link.");
+                    return;
+                }
+                esp_err_t err = draw_page(0,start,DISPLAY_AUTO);
+                app_reader_finish_section(err == ESP_OK);
+                if (err == ESP_OK) nav.view = BOOK_PAGE;
+                else show_navigation(start,"Display error. Please try again.");
+                return;
+            }
+        }
         else {
             resume_book(start, (int)(nav.first + nav.row) != nav.marked, false);
             return;
@@ -627,6 +675,10 @@ static void handle_navigation(app_event_t e)
     } else if (e.key != KEY_SELECT || nav.action == READ_CONTINUE || nav.action == READ_REFRESH) {
         resume_book(start, false, e.key == KEY_SELECT && nav.action == READ_REFRESH);
         return;
+    } else if (nav.action == READ_ITEMS) {
+        nav.view = BOOK_ITEMS;
+        nav.first = 0;
+        nav.row = app_reader_item_count() ? 0 : TOC_BACK;
     } else if (nav.action == READ_LIBRARY) {
         if (!checkpoint()) {
             show_navigation(start, NULL);
@@ -706,7 +758,7 @@ static void handle(app_event_t e)
             checkpoint();
             reading = false;
             contents = NULL;
-            app_reader_release_contents();
+            app_reader_close();
             finish_deferred_scan();
             apply_library_preferences();
             message("Cannot read the next section.\nCheck the card or try a different book.",

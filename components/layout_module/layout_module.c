@@ -1,4 +1,5 @@
 #include "layout_module.h"
+#include "rich_layout.h"
 #include "library_layout.h"
 #include "reading_layout.h"
 #include "settings_layout.h"
@@ -340,12 +341,8 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
     return layout_reading_page(pixels, text, offset, footer, defaults);
 }
 
-size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
-                           const char *footer, const reading_style_t style)
+static void page_footer(uint8_t *pixels, const char *footer)
 {
-    if (pixels) memset(pixels, 0xff, LAYOUT_PAGE_BYTES);
-    const char *cursor = body_text(pixels, text + offset, body_style(style), FIRST_BASELINE, LAST_BASELINE);
-
     if (pixels != NULL && footer != NULL && *footer != '\0') {
         for (int x = MARGIN; x < LAYOUT_NATIVE_HEIGHT - MARGIN; ++x) {
             set_gray(pixels, x, FOOTER_RULE, 8);
@@ -355,6 +352,15 @@ size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
         if (x + line.width > BATTERY_X - 10) x = BATTERY_X - 10 - line.width;
         draw_line(pixels, line, x, FOOTER_BASELINE);
     }
+}
+
+size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
+                           const char *footer, const reading_style_t style)
+{
+    if (pixels) memset(pixels, 0xff, LAYOUT_PAGE_BYTES);
+    const char *cursor = body_text(pixels, text + offset, body_style(style), FIRST_BASELINE, LAST_BASELINE);
+
+    page_footer(pixels,footer);
     if (pixels) apply_ink(pixels, style[TYPE_INK]);
     return (size_t)(cursor - text);
 }
@@ -832,10 +838,11 @@ static void reading_footer(uint8_t *p, bool contents)
 void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
 {
     static const char *const labels[] = {
-        "Continue reading", "Table of contents", "Typography", "Refresh page", "Settings", "Back to library"
+        "Continue reading", "Table of contents", "Typography", "Images and links", "Refresh page", "Settings", "Back to library"
     };
     static const char *const help[] = {
         "Return to the open page.", "Choose a chapter or section.", "Adjust the text for all books.",
+        "Enlarge an image or follow a local link on this page.",
         "Clear shadows and redraw this page.", "Change refresh, sleep and reading options.",
         "Save your place and show the library."
     };
@@ -848,11 +855,11 @@ void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
     draw_line(p, right, MARGIN + TEXT_WIDTH - right.width, 210);
     ink(p, MARGIN, 251, TEXT_WIDTH, 1);
     for (unsigned i = 0; i < READ_COUNT; ++i) {
-        int y = 252 + i * 74;
-        clipped(p, labels[i], 48, y+47, 408);
-        clipped(p, ">", 474, y+47, 32);
-        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 72);
-        ink(p, MARGIN, y+72, TEXT_WIDTH, 1);
+        int y = 252 + i * 64;
+        clipped(p, labels[i], 48, y+42, 408);
+        clipped(p, ">", 474, y+42, 32);
+        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 62);
+        ink(p, MARGIN, y+62, TEXT_WIDTH, 1);
     }
     settings_text(p, v->notice ? v->notice : help[v->focus], 741, 853);
     reading_footer(p, false);
@@ -860,7 +867,7 @@ void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
 
 void layout_contents(uint8_t *p, const contents_layout_t *v)
 {
-    reading_header(p, "Contents");
+    reading_header(p, v->items ? "Page items" : "Contents");
     char range[48];
     unsigned visible = v->count - v->first;
     if (visible > TOC_ROWS) visible = TOC_ROWS;
@@ -873,7 +880,7 @@ void layout_contents(uint8_t *p, const contents_layout_t *v)
     int y = 174;
     ink(p, MARGIN, y-1, TEXT_WIDTH, 1);
     if (!visible) {
-        settings_text(p, "No sections are available. You can keep reading from your saved page.", 228, 408);
+        settings_text(p, v->items ? "No images or local links on this page." : "No sections are available. You can keep reading from your saved page.", 228, 408);
         y = 444;
     }
     for (unsigned i = 0; i < visible; ++i, y += 58) {
@@ -887,7 +894,8 @@ void layout_contents(uint8_t *p, const contents_layout_t *v)
         if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 56);
         ink(p, MARGIN, y+56, TEXT_WIDTH, 1);
     }
-    const char *actions[] = {"Previous sections", "Next sections", "Back to menu"};
+    const char *actions[] = {v->items ? "Previous items" : "Previous sections",
+                             v->items ? "Next items" : "Next sections", "Back to menu"};
     for (unsigned i = TOC_PREVIOUS; i < TOC_END; ++i) {
         if ((i == TOC_PREVIOUS && !v->first) || (i == TOC_NEXT && v->first+visible >= v->count)) continue;
         settings_row(p, y, actions[i-TOC_PREVIOUS], ">", v->focus == i);
@@ -900,3 +908,5 @@ void layout_contents(uint8_t *p, const contents_layout_t *v)
     settings_text(p, v->notice ? v->notice : detail, y+42, 873);
     reading_footer(p, visible && v->marked >= 0);
 }
+
+#include "rich_layout.inc"

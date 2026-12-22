@@ -1,6 +1,8 @@
 #include "app_reader.h"
 #include "library_manager.h"
 #include "typography.h"
+#include "rich_layout.h"
+#include "epub_rich.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,57 @@ static unsigned resolved_chapter = UINT32_MAX;
 static location_t before_jump;
 static bool staged;
 
+// Plain text positions use less than 19 bits. Tag rich offsets so old
+// chapter checkpoints can be translated once on their first rich open.
+#define RICH_OFFSET UINT32_C(0x80000000)
+static rich_document_t active, pending;
+static location_t link_origin;
+static bool has_origin, staging_link, returning;
+static uint8_t *raster;
+static const rich_resource_t *loaded;
+
+static void clear_raster(void)
+{
+    free(raster);
+    raster = NULL;
+    loaded = NULL;
+}
+
+static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
+{
+    if (!paint) library_figure(book,item,false);
+    else if (loaded != item) {
+        clear_raster();
+        raster = library_figure(book,item,true);
+        if (raster) loaded = item;
+    }
+    return (rich_bitmap_t){paint ? raster : NULL,item->width,item->height};
+}
+
+static size_t render(uint8_t *pixels, size_t start, const char *footer)
+{
+    return layout_document_page(pixels,text,start,footer,style,&active,image_for);
+}
+
+static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
+{
+    esp_err_t err = epub_read_document(path,index,scratch,CHAPTER_BYTES,toc,&pending);
+    if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE)
+        err = epub_read_indexed(path,index,scratch,CHAPTER_BYTES,toc);
+    return err;
+}
+
+static void exchange_buffers(void)
+{
+    clear_raster();
+    rich_document_t tmp = active;
+    active = pending;
+    pending = tmp;
+    char *old = text;
+    text = scratch;
+    scratch = old;
+}
+
 esp_err_t app_reader_init(void)
 {
     text = heap_caps_malloc(CHAPTER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -33,7 +86,7 @@ static void paginate(uint32_t anchor)
     starts[0] = 0;
     last = page = 0;
     while (text[starts[last]] && starts[last] < anchor && last < MAX_PAGES - 1) {
-        size_t next = layout_reading_page(NULL, text, starts[last], NULL, style);
+        size_t next = render(NULL, starts[last], NULL);
         if (next <= starts[last] || !text[next]) break;
         starts[++last] = next;
         if (next <= anchor) page = last;
@@ -55,12 +108,25 @@ void app_reader_reflow(const reading_style_t choices)
 static esp_err_t load(const char *path, unsigned index, int direction, uint32_t anchor)
 {
     for (unsigned skipped = 0; skipped < 64; ++skipped) {
-        esp_err_t err = epub_read_chapter(path, index, scratch, CHAPTER_BYTES);
+        esp_err_t err = read_pending(path, index, NULL);
         if (err != ESP_OK) return err;
         if (*scratch) {
-            char *old = text;
-            text = scratch;
-            scratch = old;
+            exchange_buffers();
+            epub_document_clear(&pending);
+            if (anchor != UINT32_MAX && (anchor & RICH_OFFSET)) anchor &= ~RICH_OFFSET;
+            else if (anchor && anchor != UINT32_MAX && active.count &&
+                     epub_read_chapter(path,index,scratch,CHAPTER_BYTES) == ESP_OK) {
+                // Both streams contain the same non-whitespace UTF-8 bytes.
+                // New indentation, cell and image markers do not count.
+                unsigned bytes = 0;
+                for (unsigned i = 0; i < anchor && scratch[i]; ++i)
+                    if ((uint8_t)scratch[i] > ' ') ++bytes;
+                anchor = 0;
+                while (text[anchor] && (bytes || (uint8_t)text[anchor] <= ' ')) {
+                    if ((uint8_t)text[anchor] > ' ') --bytes;
+                    ++anchor;
+                }
+            }
             book = path;
             chapter = index;
             paginate(anchor);
@@ -80,13 +146,13 @@ esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_
     esp_err_t err = load(path, pos.chapter, 1, pos.offset);
     if (err == ESP_ERR_NOT_FOUND && pos.chapter) err = load(path, 0, 1, 0);
     if (err != ESP_OK) memcpy(style, previous, sizeof(style));
-    else app_reader_release_contents();
+    else { has_origin = false; app_reader_release_contents(); }
     return err;
 }
 
 location_t app_reader_position(void)
 {
-    return (location_t){chapter, anchor_offset};
+    return (location_t){chapter, anchor_offset | (active.count && anchor_offset ? RICH_OFFSET : 0)};
 }
 
 bool app_reader_has_page(int relative)
@@ -94,7 +160,7 @@ bool app_reader_has_page(int relative)
     if (relative < 0) return page > 0;
     if (!relative || page < last) return true;
     if (last == MAX_PAGES - 1) return false;
-    size_t next = layout_reading_page(NULL, text, starts[page], NULL, style);
+    size_t next = render(NULL, starts[page], NULL);
     if (next <= starts[page] || !text[next]) return false;
     starts[++last] = next;
     return true;
@@ -117,7 +183,7 @@ void app_reader_render(uint8_t *pixels, int relative)
     unsigned target = page + relative;
     char footer[48];
     snprintf(footer, sizeof(footer), "Chapter %u    Page %u", chapter + 1, target + 1);
-    layout_reading_page(pixels, text, starts[target], footer, style);
+    render(pixels, starts[target], footer);
 }
 
 // Borrow the current chapter without advancing pagination or marking progress.
@@ -152,8 +218,9 @@ const epub_contents_t *app_reader_contents(void)
         for (unsigned i = 0; i < contents->count; ++i) {
             const epub_section_t *entry = &contents->entries[i];
             if (entry->chapter == chapter && *entry->fragment) {
-                if (epub_read_indexed(book, chapter, scratch, CHAPTER_BYTES, contents) != ESP_OK)
+                if (read_pending(book, chapter, contents) != ESP_OK)
                     return contents;
+                epub_document_clear(&pending);
                 break;
             }
         }
@@ -176,9 +243,7 @@ int app_reader_section(void)
 
 static void swap_chapter(location_t destination)
 {
-    char *old = text;
-    text = scratch;
-    scratch = old;
+    exchange_buffers();
     chapter = destination.chapter;
     paginate(destination.offset);
 }
@@ -187,14 +252,14 @@ esp_err_t app_reader_stage_section(unsigned index)
 {
     if (!contents || staged || index >= contents->count) return ESP_ERR_NOT_FOUND;
     const epub_section_t *entry = &contents->entries[index];
-    esp_err_t err = epub_read_indexed(book, entry->chapter, scratch, CHAPTER_BYTES, contents);
+    esp_err_t err = read_pending(book, entry->chapter, contents);
     if (err != ESP_OK) return err;
     if (entry->offset >= strlen(scratch)) return ESP_ERR_NOT_FOUND;
-    before_jump = app_reader_position();
+    before_jump = (location_t){chapter,anchor_offset};
     staged = true;
     swap_chapter((location_t){entry->chapter, entry->offset});
     if (page == MAX_PAGES - 1 &&
-        layout_reading_page(NULL, text, starts[page], NULL, style) <= entry->offset) {
+        render(NULL, starts[page], NULL) <= entry->offset) {
         app_reader_finish_section(false);
         return ESP_ERR_INVALID_SIZE;
     }
@@ -205,6 +270,101 @@ void app_reader_finish_section(bool displayed)
 {
     if (!staged) return;
     if (!displayed) swap_chapter(before_jump);
-    resolved_chapter = chapter;
-    staged = false;
+    if (displayed && staging_link) {
+        has_origin = !returning;
+        link_origin = before_jump;
+    }
+    epub_document_clear(&pending);
+    resolved_chapter = staging_link ? UINT32_MAX : chapter;
+    staging_link = returning = staged = false;
+}
+
+static rich_resource_t *page_resource(unsigned index)
+{
+    unsigned end = app_reader_has_page(1) ? starts[page+1] : active.length;
+    for (unsigned i = 0; i < active.resource_count; ++i) {
+        rich_resource_t *item = &active.resources[i];
+        if (item->start >= end || item->end <= starts[page] || item->start >= item->end) continue;
+        if (!index--) return item;
+    }
+    return NULL;
+}
+
+unsigned app_reader_item_count(void)
+{
+    unsigned count = 0;
+    while (page_resource(count)) ++count;
+    return count + has_origin;
+}
+
+bool app_reader_item(unsigned index, char *label, size_t capacity)
+{
+    if (has_origin && !index) {
+        snprintf(label,capacity,"Return from link");
+        return false;
+    }
+    rich_resource_t *item = page_resource(index-has_origin);
+    if (!item) { *label = 0; return false; }
+    unsigned start = item->start+item->image;
+    const char *name = strrchr(item->path,'/');
+    int bytes = item->end-start;
+    snprintf(label,capacity,"%s  %.*s",item->image ? "Image" : "Link",
+             bytes ? bytes : 512,bytes ? text+start : name ? name+1 : item->path);
+    return item->image;
+}
+
+bool app_reader_figure(unsigned index, uint8_t *pixels, unsigned zoom)
+{
+    rich_resource_t *item = page_resource(index-has_origin);
+    if (!item || !item->image) return false;
+    rich_bitmap_t image = image_for(item,true);
+    if (!image.pixels) return false;
+    layout_figure_view(pixels,image,zoom ? zoom-1 : 0,zoom ? 4 : 1);
+    return true;
+}
+
+esp_err_t app_reader_stage_link(unsigned index)
+{
+    if (staged) return ESP_FAIL;
+    location_t dest = link_origin;
+    bool back = has_origin && !index;
+    rich_resource_t *item = back ? NULL : page_resource(index-has_origin);
+    if (!back) {
+        if (!item || item->image) return ESP_ERR_NOT_FOUND;
+        unsigned target;
+        esp_err_t err = epub_resource_chapter(book,item->path,&target);
+        if (err != ESP_OK) return err;
+        dest = (location_t){target,0};
+    }
+    epub_contents_t *target = NULL;
+    if (item && item->fragment) {
+        if (strlen(item->fragment) >= sizeof(target->entries[0].fragment)) return ESP_ERR_NOT_FOUND;
+        target = heap_caps_malloc(sizeof(*target),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!target) return ESP_ERR_NO_MEM;
+        target->count = 1;
+        target->entries[0].chapter = dest.chapter;
+        strcpy(target->entries[0].fragment,item->fragment);
+    }
+    esp_err_t err = read_pending(book,dest.chapter,target);
+    if (target) {
+        if (err == ESP_OK) dest.offset = target->entries[0].offset;
+        free(target);
+    }
+    if (err != ESP_OK) return err;
+    if (dest.offset >= strlen(scratch)) return ESP_ERR_NOT_FOUND;
+    before_jump = (location_t){chapter,anchor_offset};
+    staged = staging_link = true;
+    returning = back;
+    swap_chapter(dest);
+    return ESP_OK;
+}
+
+// Called after the book has closed, once its page and progress have been saved.
+void app_reader_close(void)
+{
+    app_reader_release_contents();
+    clear_raster();
+    epub_document_clear(&active);
+    epub_document_clear(&pending);
+    has_origin = false;
 }
