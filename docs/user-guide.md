@@ -87,7 +87,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
-| [Header](header.png) | Chapter & page, bars, title off | Choose how to display progress, the battery and the chapter title across all books. |
+| [Header](#reading-header) | On | Show or hide chapter, page and battery bars. |
 | Orientation | Portrait | Sets the reading direction for every book and the image viewer. The reading menu changes this same setting. The library, menus, contents and typography preview stay in portrait. |
 | Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
 | Library | List | Choose the view, cover quality, sort order and progress labels. |
@@ -118,15 +118,9 @@ Bars appear at 3.55, 3.70, 3.82 and 4.15 V. Four bars indicate near-full voltage
 
 ## Reading header
 
-Open **Settings → Reading → Header**, turn the wheel to select a row and press to cycle its value. **Done** returns to Settings. Changes save automatically.
+Select **Settings → Reading → Header** to switch between **On** and **Off**. On shows the chapter number, page within that chapter and battery bars. Off hides the entire line. The top margin stays the same so text stays on the same pages. The busy indicator has its own setting.
 
-- **Progress** offers Chapter & page, Percentage, Page / total and Hidden. Percentage uses the current page divided by the book total, rounded down.
-- **Battery** offers Bars, Percentage, Voltage and Hidden on pages and in the image viewer. Percentage is a rough voltage estimate. USB can raise the reading even with the battery disconnected. Menus retain bars.
-- **Chapter title** shows the first marked heading in the current EPUB document, then falls back to its first contents label or chapter number. Long titles end with an ellipsis. To see the title alone, set Progress to Hidden and Chapter title to On.
-
-Page / total and Percentage count pages between input events while a book page is open. While counting, the header shows **Counting pages** or **Calculating %**. The reader redraws the current page once when counting finishes, following the selected refresh mode. Sleep and closing the book save partial counts for later. If counting fails or exceeds 2,048 spine documents, the header reports that the total or percentage is unavailable. Reopen the book to retry. Check the serial log for `pagination` warnings.
-
-Portrait and landscape have separate counts. Switching between landscape directions reuses the same count. Changing font, size, margins or spacing can require a new count. Your saved passage stays independent of those numbers. See [microSD storage](storage.md) for the cache format.
+After upgrading, hidden progress becomes Off. All other progress modes become On. Reading positions are preserved.
 
 ## Reading typography
 

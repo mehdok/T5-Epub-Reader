@@ -175,6 +175,8 @@ reader_session_t settings_load_session(void)
     // 120 seconds in Settings must survive reboot.
     if (r.version == 1 && r.session.sleep_seconds == 120)
         r.session.sleep_seconds = DEFAULT_SLEEP_SECONDS;
+    // Collapse legacy percentage, totals and title preferences without losing the session.
+    r.session.header = header_preferences(r.session.header.progress != PROGRESS_HIDDEN);
     return r.session;
 }
 

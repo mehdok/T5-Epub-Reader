@@ -210,6 +210,11 @@ int main(void)
     boot.header = (header_preferences_t){PROGRESS_PAGES, BATTERY_VOLTAGE, 1};
     assert(settings_save_session(&boot) == ESP_OK);
     restored = settings_load_session();
+    boot.header = header_preferences(true);
+    assert(!memcmp(&boot, &restored, sizeof(boot)));
+    boot.header = header_preferences(false);
+    assert(settings_save_session(&boot) == ESP_OK);
+    restored = settings_load_session();
     assert(!memcmp(&boot, &restored, sizeof(boot)));
     boot.header.battery = BATTERY_COUNT;
     assert(settings_save_session(&boot) == ESP_FAIL);

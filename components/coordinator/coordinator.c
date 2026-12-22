@@ -202,7 +202,6 @@ static void finish_deferred_scan(void)
 static void show_library(int64_t start)
 {
     report_activity("Loading library...", 0);
-    // The catalog owns the path used to checkpoint unfinished page counts.
     app_reader_close();
     finish_deferred_scan();
     apply_library_preferences();
@@ -312,7 +311,7 @@ static bool open_selected(int64_t start)
         ESP_LOGW(TAG, "Open failed: %s", esp_err_to_name(err));
         return false;
     }
-    app_reader_set_header(session.header);
+    app_reader_set_header(session.header.progress != PROGRESS_HIDDEN);
     present_page(0, start);
     return true;
 }
@@ -356,7 +355,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "After this many partial turns the next page gets a full refresh.",
         "Preview fonts. Choose Apply to all books to save.",
         "Rotate pages and images for all books. Menus stay upright.",
-        "Choose progress, battery and title on book pages.",
+        "Show chapter, page and battery bars while reading.",
         "Choose the view, covers, book order and progress labels.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
@@ -381,6 +380,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         .focus = controls.option,
         .values = {
             [OPT_ORIENTATION] = orientations[session.orientation],
+            [OPT_HEADER] = session.header.progress == PROGRESS_HIDDEN ? "Off" : "On",
             [OPT_BUSY] = session.hide_busy || !CONFIG_READER_PARTIAL_LIMIT ? "Off" : "Auto",
             [OPT_RESUME] = session.resume_on_boot ? "On" : "Off",
             [OPT_PAGE_MODE] = pages ? page_modes[session.page_refresh] : "Full",
@@ -401,24 +401,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         view.help = "Fast updates can leave shadows. Covers keep their shading.";
     if (controls.option == OPT_MODE && !options.limit)
         view.help = "Clear the whole screen on every menu change.";
-    if (controls.header) {
-        static const char *const progress[] = {"Chapter & page", "Percentage", "Page / total", "Hidden"};
-        static const char *const battery[] = {"Bars", "Percentage", "Voltage", "Hidden"};
-        static const char *const hints[] = {
-            "Percentage and Page / total update automatically after counting.",
-            "Battery percentage is estimated from voltage. USB charging can raise the reading.",
-            "Show the first heading, contents label or chapter number.",
-            "Return to Settings. Changes save automatically."
-        };
-        view = (settings_layout_t){
-            .header = true, .focus = controls.header_option, .help = hints[controls.header_option],
-            .values = {
-                [HEADER_PROGRESS] = progress[session.header.progress],
-                [HEADER_BATTERY] = battery[session.header.battery],
-                [HEADER_TITLE] = session.header.title ? "On" : "Off",
-            },
-        };
-    } else if (controls.library) {
+    if (controls.library) {
         static const char *const orders[] = {"Filename", "Title", "Author"};
         static const char *const hints[] = {
             "List shows five books. Grid shows four large covers per page.",
@@ -544,7 +527,7 @@ static void reflow_book(void)
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
     app_reader_reflow(style, session.orientation);
-    app_reader_set_header(session.header);
+    app_reader_set_header(session.header.progress != PROGRESS_HIDDEN);
 }
 
 static void close_settings(int64_t start)
@@ -590,7 +573,6 @@ static void enter_sleep(bool manual)
     // A host can attach during the checkpoint or settings redraw.
     if (!manual && usb_serial_jtag_is_connected()) return;
     flush_library();
-    if (reading) app_reader_flush_counts();
     // Drain any temporary indicator before retaining panel state for sleep.
     display_activity_suspend();
     if (uxQueueMessagesWaiting(events) || (!manual && usb_serial_jtag_is_connected())) {
@@ -636,14 +618,6 @@ static void handle_settings(app_event_t e)
         }
     } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
-    } else if (controls.header) {
-        if (e.key != KEY_SELECT || controls.header_option == HEADER_DONE) {
-            controls.header = false;
-        } else {
-            header_change(&session.header, controls.header_option);
-            pending_session = true;
-            checkpoint();
-        }
     } else if (controls.library) {
         if (e.key != KEY_SELECT || controls.library_option == LIB_DONE) {
             controls.library = false;
@@ -661,9 +635,6 @@ static void handle_settings(app_event_t e)
         }
         close_settings(e.accepted_us);
         return;
-    } else if (controls.option == OPT_HEADER) {
-        controls.header = true;
-        controls.header_option = HEADER_PROGRESS;
     } else if (controls.option == OPT_LIBRARY) {
         controls.library = true;
         controls.library_option = LIB_VIEW;
@@ -924,8 +895,6 @@ static void run(void *arg)
         // USB connection changes do not post button events. Check twice a
         // second while automatic sleep is enabled. Input still wakes us immediately.
         TickType_t wait = mode == IDLE_DISABLED && !flush_pending ? portMAX_DELAY : pdMS_TO_TICKS(500);
-        bool count = reading && !menu && !sharing && nav.view == BOOK_PAGE && app_reader_counting();
-        if (count && !flush_pending) wait = pdMS_TO_TICKS(10) + 1;
         app_event_t event;
         if (xQueueReceive(events, &event, wait)) {
             int64_t started = esp_timer_get_time();
@@ -942,13 +911,6 @@ static void run(void *arg)
             if (idle.mode == IDLE_COUNTDOWN) idle.mode = IDLE_DISABLED;
         } else if (flush_pending && !sharing) {
             flush_library();
-        } else if (count && app_reader_count_step()) {
-            // Rebuild this page and its neighbors once, even if the user
-            // stays on the same passage until sleep.
-            unsigned current_page, total;
-            if (app_reader_progress(0, &current_page, &total))
-                ESP_LOGI(TAG, "Pagination ready: %u/%u", current_page, total);
-            ESP_ERROR_CHECK_WITHOUT_ABORT(draw_page(0, esp_timer_get_time(), DISPLAY_AUTO));
         }
     }
 }

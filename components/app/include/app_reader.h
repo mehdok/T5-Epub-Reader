@@ -12,12 +12,7 @@ esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_
 void app_reader_reflow(const reading_style_t style, reading_orientation_t orientation);
 esp_err_t app_reader_turn(int direction);
 location_t app_reader_position(void);
-void app_reader_set_header(header_preferences_t preferences);
-bool app_reader_counting(void);
-// Run one idle slice. True means the counting status changed to ready or failed.
-bool app_reader_count_step(void);
-void app_reader_flush_counts(void);
-bool app_reader_progress(int relative, unsigned *current, unsigned *total);
+void app_reader_set_header(bool enabled);
 void app_reader_render(uint8_t *pixels, int relative);
 bool app_reader_has_page(int relative);
 // Valid while a book is open, until the next chapter load.

@@ -13,7 +13,7 @@ Read DRM-free EPUBs on the **LilyGO T5 4.7-inch ESP32-S3** with the non-touch 96
 ## Reading features
 
 - Browse a list or cover grid, sort by title, author or filename, and resume each book where you left off.
-- Read in portrait or landscape. Adjust the font, spacing and header, or show the current page and total for your layout.
+- Read in portrait or landscape. Adjust font and spacing, and toggle the chapter, page and battery [header](docs/user-guide.md#reading-header).
 - Jump through the table of contents, follow internal links and zoom in on JPEG and PNG diagrams.
 - Choose fast monochrome page turns or grayscale text. Set separate refresh intervals for pages and menus to control ghosting.
 - Transfer books through a browser over the reader’s own Wi-Fi network. No router or internet connection is needed.

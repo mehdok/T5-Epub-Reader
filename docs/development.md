@@ -19,12 +19,12 @@ To try the [library grid](grid/README.md) with generated covers, run `sh docs/gr
 
 The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. In Fast page mode, the reader converts each cached page to monochrome during rendering.
 
-The coordinator checks for queued input before preparing each adjacent page. Background page counting uses a lower-priority, unpinned task to read and parse a chapter. FreeRTOS can schedule it on either core while the coordinator handles input. The reader shares the staging buffer, so a foreground chapter change may need to wait for an in-flight read. The display task alone drives panel updates. The low-level driver retains its separate producer and consumer on the two cores.
+The coordinator checks for queued input before preparing each adjacent page. The reader paginates the current chapter without scanning the rest of the book. An image decode already in progress can delay the next input. The display task alone drives panel updates. The low-level driver retains its separate producer and consumer on the two cores.
 
 ### Reading the timing log
 
 - `perf` reports `queue_ms` from input acceptance to handler start, `handler_ms` through handler return and `total_ms` for both. The handler may still be preparing adjacent pages or saving progress after the screen changes.
-- Stages taking at least 30 ms log separately. Look for `chapter_ms`, `image_ms`, `render_ms`, `paginate_ms`, `prefetch_ms`, `idle_chapter_ms` and storage timings. Some stages overlap or include others.
+- Stages taking at least 30 ms log separately. Look for `chapter_ms`, `image_ms`, `render_ms`, `paginate_ms`, `prefetch_ms` and storage timings. Some stages overlap or include others.
 - `display` reports `dispatch_us` from input acceptance to the start of final presentation and `panel_us` for presentation. `activity` reports when feedback started. Compare the same action with the indicator set to Auto and Off.
 
 ## Checking partial refresh

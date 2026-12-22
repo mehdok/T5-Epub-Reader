@@ -841,7 +841,7 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
         "Busy indicator", "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
-    heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : view->header ? "Header" : "Settings");
+    heading(p, view->confirming ? "Deep clean" : view->library ? "Library" : "Settings");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     if (view->confirming) {
         settings_text(p, "Still seeing shadows after a full refresh?\n\n"
@@ -850,11 +850,6 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                       165, 618);
         settings_row(p, 650, "Cancel", ">", !view->start_selected);
         settings_row(p, 716, "Start deep clean", ">", view->start_selected);
-    } else if (view->header) {
-        static const char *const names[HEADER_COUNT] = {"Progress", "Battery", "Chapter title", "Done"};
-        for (unsigned i = 0; i < HEADER_COUNT; ++i)
-            settings_row(p, 140+68*i, names[i], view->values[i] ? view->values[i] : ">", i == view->focus);
-        settings_text(p, view->help, 480, 870);
     } else if (view->library) {
         static const char *const names[LIB_OPTION_COUNT] = {
             "View", "Cover quality", "Sort by", "Show progress", "Done"
