@@ -39,6 +39,9 @@ static bool missing_card, deferred_scan;
 static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
+static const char *const orientations[ORIENTATION_COUNT] = {
+    [PORTRAIT] = "Portrait", [LANDSCAPE_LEFT] = "Landscape left", [LANDSCAPE_RIGHT] = "Landscape right"
+};
 static settings_menu_t controls;
 static reading_nav_t nav;
 static const epub_contents_t *contents;
@@ -232,6 +235,7 @@ static esp_err_t draw_page(int direction, int64_t start, display_action_t action
     bool fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT);
     if (!cached[current]) cache_page(current, 0);
     display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
+        .orientation = session.orientation,
         .action = action, .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
     });
     // Only the two other slots can be written while the panel owns current.
@@ -265,7 +269,7 @@ static bool open_selected(int64_t start)
     const char *path = library_path(selected);
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
-    esp_err_t err = app_reader_open(path, settings_load(path), style);
+    esp_err_t err = app_reader_open(path, settings_load(path), style, session.orientation);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Open failed: %s", esp_err_to_name(err));
         return false;
@@ -311,6 +315,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Full clears and redraws every page in grayscale.",
         "After this many partial turns the next page gets a full refresh.",
         "Preview fonts. Choose Apply to all books to save.",
+        "Rotate pages and images for all books. Menus stay upright.",
         "Choose the view, covers, book order and progress labels.",
         "Standard uses four local cleaning cycles for menus.",
         "After this many partial updates the next change clears the screen.",
@@ -333,6 +338,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     settings_layout_t view = {
         .focus = controls.option,
         .values = {
+            [OPT_ORIENTATION] = orientations[session.orientation],
             [OPT_RESUME] = session.resume_on_boot ? "On" : "Off",
             [OPT_PAGE_MODE] = pages ? page_modes[session.page_refresh] : "Full",
             [OPT_PAGE_INTERVAL] = page_interval,
@@ -422,7 +428,8 @@ static void show_navigation(int64_t start, const char *notice)
     display_view_t view;
     if (nav.view == BOOK_FIGURE) {
         if (app_reader_figure(nav.first+nav.row, display_manager_slot(0), nav.zoom)) {
-            display_manager_submit(0,start);
+            display_manager_submit_view(0, start, DISPLAY_PAGE,
+                                        (display_options_t){.orientation = session.orientation});
             if (display_manager_wait() == ESP_OK) return;
         }
         nav.view = BOOK_ITEMS;
@@ -433,6 +440,7 @@ static void show_navigation(int64_t start, const char *notice)
         reading_layout_t v = {
             .title = title, .focus = nav.action, .notice = notice,
             .section = nav.marked >= 0 ? contents->entries[nav.marked].label : section,
+            .orientation = orientations[session.orientation],
             .page = app_reader_page_number(),
         };
         layout_reading_menu(display_manager_slot(0), &v);
@@ -470,7 +478,7 @@ static void reflow_book(void)
 {
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
-    app_reader_reflow(style);
+    app_reader_reflow(style, session.orientation);
 }
 
 static void close_settings(int64_t start)
@@ -675,6 +683,11 @@ static void handle_navigation(app_event_t e)
     } else if (e.key != KEY_SELECT || nav.action == READ_CONTINUE || nav.action == READ_REFRESH) {
         resume_book(start, false, e.key == KEY_SELECT && nav.action == READ_REFRESH);
         return;
+    } else if (nav.action == READ_ORIENTATION) {
+        menu_change(&session, OPT_ORIENTATION, CONFIG_READER_PARTIAL_LIMIT);
+        pending_session = true;
+        checkpoint();
+        reflow_book();
     } else if (nav.action == READ_ITEMS) {
         nav.view = BOOK_ITEMS;
         nav.first = 0;
@@ -732,7 +745,7 @@ static void handle(app_event_t e)
         if (e.key == KEY_WEB) {
             // The library's Wi-Fi gesture doubles as a manual cleaning shortcut in a book.
             display_manager_submit_view(current, e.accepted_us, DISPLAY_BOOK,
-                                        (display_options_t){.action = DISPLAY_FORCE});
+                (display_options_t){.action = DISPLAY_FORCE, .orientation = session.orientation});
             ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
             return;
         }

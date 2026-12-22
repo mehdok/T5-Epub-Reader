@@ -82,6 +82,7 @@ Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu
 
 - In either menu, turn to move, press to select and hold for one second to go back. On IO21, tap for Next, hold about 0.8 seconds for Previous, 1.5 seconds for Select or 2 seconds for Back. Longer holds in these two menus also go back.
 - The dot marks your place. The highlight follows the wheel. Browse seven entries at a time with **Next sections** and **Previous sections**. Select the marked entry to resume the same page or another entry to jump. A failed jump leaves the earlier place available. Back returns to the menu with Table of contents selected.
+- **Orientation** cycles through Portrait, Landscape left and Landscape right. Turn the device in the named direction from portrait. Choose **Continue reading** or press Back to see the result. The page number may change as the text reflows around your saved passage.
 - **Typography** and **Settings** return to the reading menu. **Refresh page** redraws the open page once. Sleeping in a menu restores the last reading page before power down.
 - The first menu opening loads the contents from the microSD cache or builds and saves them from the EPUB. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
 - The index covers the first 512 linear documents and up to 512 entries. A plus after the count indicates a limit was reached. Navigation documents are limited to 512 KiB. Unsupported targets outside the linear XHTML spine are skipped. A missing heading in a known document reports an error on selection. Ordinary page turns remain available without an index.
@@ -107,6 +108,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
+| Orientation | Portrait | Sets the reading direction for every book and the image viewer. The reading menu changes this same setting. The library, menus, contents and typography preview stay in portrait. |
 | Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
 | Library | List | Choose the view, cover quality, sort order and progress labels. |
 | Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |

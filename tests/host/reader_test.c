@@ -61,7 +61,7 @@ int main(void)
 {
     const reading_style_t defaults = READING_DEFAULTS;
     assert(app_reader_init() == ESP_OK);
-    assert(app_reader_open("fixture", (location_t){0}, defaults) == ESP_OK);
+    assert(app_reader_open("fixture", (location_t){0}, defaults, PORTRAIT) == ESP_OK);
     assert(app_reader_turn(-1) == ESP_ERR_NOT_FOUND);
     assert(app_reader_has_page(1));
     static uint8_t expected[LAYOUT_PAGE_BYTES], actual[LAYOUT_PAGE_BYTES];
@@ -82,7 +82,7 @@ int main(void)
     assert(!strcmp(app_reader_sample(), "Final page."));
     assert(app_reader_turn(1) == ESP_ERR_NOT_FOUND);
     assert(app_reader_turn(-1) == ESP_OK && app_reader_position().offset == last.offset);
-    assert(app_reader_open("fixture", bookmark, defaults) == ESP_OK);
+    assert(app_reader_open("fixture", bookmark, defaults, PORTRAIT) == ESP_OK);
     assert(app_reader_position().offset == bookmark.offset);
     assert(app_reader_turn(-1) == ESP_OK && app_reader_position().offset == 0);
     // A new style changes page breaks, but the original text anchor survives
@@ -91,18 +91,25 @@ int main(void)
     assert(app_reader_turn(1) == ESP_OK);
     app_reader_render(expected, 0);
     unsigned before = reads;
-    app_reader_reflow(large);
+    app_reader_reflow(defaults, LANDSCAPE_RIGHT);
+    app_reader_render(actual, 0);
+    assert(memcmp(expected, actual, sizeof(actual)));
+    assert(app_reader_position().offset == bookmark.offset);
+    app_reader_reflow(defaults, PORTRAIT);
+    app_reader_render(actual, 0);
+    assert(!memcmp(expected, actual, sizeof(actual)) && before == reads);
+    app_reader_reflow(large, PORTRAIT);
     assert(app_reader_position().offset == bookmark.offset && reads == before);
     app_reader_render(actual, 0);
     assert(memcmp(expected, actual, sizeof(actual)));
     for (size_t i = 0; i < sizeof(actual); ++i)
         assert(actual[i] == 0 || actual[i] == 15 || actual[i] == 240 || actual[i] == 255);
-    app_reader_reflow(defaults);
+    app_reader_reflow(defaults, PORTRAIT);
     app_reader_render(actual, 0);
     assert(!memcmp(expected, actual, sizeof(actual)) && before == reads);
-    app_reader_reflow(large);
+    app_reader_reflow(large, PORTRAIT);
     app_reader_render(expected, 0);
-    assert(app_reader_open("fixture", bookmark, large) == ESP_OK);
+    assert(app_reader_open("fixture", bookmark, large, PORTRAIT) == ESP_OK);
     app_reader_render(actual, 0);
     assert(!memcmp(expected, actual, sizeof(actual)));
     assert(app_reader_position().offset == bookmark.offset);
@@ -112,7 +119,7 @@ int main(void)
     app_reader_render(actual, 0);
     assert(!memcmp(expected, actual, sizeof(actual)));
     assert(app_reader_turn(-1) == ESP_OK && app_reader_position().offset < bookmark.offset);
-    assert(app_reader_open("fixture", bookmark, defaults) == ESP_OK);
+    assert(app_reader_open("fixture", bookmark, defaults, PORTRAIT) == ESP_OK);
     app_reader_render(expected, 0);
     unsigned original = app_reader_page_number();
     assert(app_reader_contents()->count == 5 && app_reader_section() == 0);
@@ -133,12 +140,12 @@ int main(void)
     assert(app_reader_section() == 1 && app_reader_page_number() > original);
     location_t jump = app_reader_position();
     assert(jump.offset == 43 * strlen("A long walk on the beach.\n"));
-    app_reader_reflow(large);
+    app_reader_reflow(large, PORTRAIT);
     assert(app_reader_position().offset == jump.offset);
     assert(app_reader_stage_section(4) == ESP_OK);
     app_reader_finish_section(true);
     assert(app_reader_section() == 4 && !strcmp(app_reader_sample(), "Final page."));
-    assert(app_reader_open("fixture", jump, large) == ESP_OK);
+    assert(app_reader_open("fixture", jump, large, PORTRAIT) == ESP_OK);
     assert(app_reader_contents() && app_reader_section() == 1);
     app_reader_release_contents();
     puts("Section staging, exact heading jumps and display rollback passed");

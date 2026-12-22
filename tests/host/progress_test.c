@@ -169,6 +169,27 @@ int main(void)
     assert(settings_save_session(&boot) == ESP_OK);
     reader_session_t restored = settings_load_session();
     assert(!memcmp(&boot, &restored, sizeof(boot)) && settings_load(boot.path).offset == 101);
+    typedef struct {
+        uint32_t version, sequence;
+        uint8_t payload[offsetof(reader_session_t, orientation)];
+        uint32_t crc;
+    } v6_record_t;
+    v6_record_t v6 = {.version=6, .sequence=107};
+    boot.library.grid = 0; // Distinguish the v6 record from the preceding slot.
+    memcpy(v6.payload, &boot, sizeof(v6.payload));
+    v6.crc = esp_rom_crc32_le(0, (const uint8_t *)&v6, offsetof(v6_record_t, crc));
+    legacy = fopen("reader/session.rd1", "wb");
+    assert(legacy && fwrite(&v6, sizeof(v6), 1, legacy) == 1 && !fclose(legacy));
+    restored = settings_load_session();
+    assert(restored.orientation == PORTRAIT && !memcmp(&boot, &restored, sizeof(boot)));
+    for (unsigned i = LANDSCAPE_LEFT; i < ORIENTATION_COUNT; ++i) {
+        boot.orientation = i;
+        assert(settings_save_session(&boot) == ESP_OK);
+        assert(settings_load_session().orientation == i && settings_load(boot.path).offset == 101);
+    }
+    boot.orientation = ORIENTATION_COUNT;
+    assert(settings_save_session(&boot) == ESP_FAIL);
+    boot = settings_load_session();
     boot.library.order = LIBRARY_ORDER_COUNT;
     assert(settings_save_session(&boot) == ESP_FAIL);
     puts("Session migration, display preferences and failed save retry passed");

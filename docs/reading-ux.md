@@ -27,18 +27,26 @@ Release to act. **Select on a reading page changes from Library to Reading menu.
 
 ## Reading menu
 
-Show a full screen with a stable header, book title, current section and page within the current spine document. Use the title from the EPUB package when available and a cleaned filename otherwise. Show a numbered section until a reliable title is available. Fit long labels to one line with an ellipsis. Keep layout stable as focus moves. The page number follows the existing reader counter and can change with typography.
+Show a full screen with a stable header, book title, current section and page within the current spine document. Use the title from the EPUB package when available and a cleaned filename otherwise. Show a numbered section until a reliable title is available. Fit long labels to one line with an ellipsis. Keep layout stable as focus moves. The page number follows the existing reader counter and can change with typography or orientation.
 
 | Row | On press |
 | --- | --- |
 | Continue reading | Return to the displayed passage. Back does the same. |
 | Table of contents | Open on the current section. Back restores focus on this row. |
 | Typography | Open the existing preview on this passage. Cancel returns here. Apply saves globally and returns here. Reflow when returning to the book. |
+| Images and links | Inspect the items on this page. The image viewer follows the book orientation in both fit and zoom modes. |
+| Orientation | Cycle Portrait → Landscape left → Landscape right. Save the same global preference as Settings → Reading → Orientation. Stay in the portrait menu until Back or Continue reading. |
 | Refresh page | Return to the exact passage with one forced full redraw. Avoid a second clear. |
 | Settings | Open the existing Settings screen. Done or Back returns here. Sleep now restores the book before sleeping. |
 | Back to library | Preserve the book position and highlight this book in Library. |
 
 Always start on Continue. One step down reaches Contents. One step up wraps to Library. The short help line reflects the highlighted action. Direct Settings shortcuts from a reading page retain their existing return destination.
+
+## Reading orientation
+
+Book pages use 540 × 960 pixels in portrait and 960 × 540 in landscape. Switching between these sizes recalculates page breaks around the saved chapter offset. Switching between landscape directions keeps the page breaks. Both changes rebuild the visible page and its neighbors. The footer and battery follow the text.
+
+The first page after a rotation gets a full refresh. Later turns follow the page refresh preference. Wake can reuse the panel only if the saved view, orientation and page checksum match.
 
 ## Contents
 

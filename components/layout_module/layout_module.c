@@ -13,11 +13,7 @@ enum {
     MARGIN = 34,
     TEXT_WIDTH = LAYOUT_NATIVE_HEIGHT - 2 * MARGIN,
     FIRST_BASELINE = 52,
-    LAST_BASELINE = 881,
     PARAGRAPH_GAP = 9,
-    BATTERY_X = LAYOUT_NATIVE_HEIGHT - MARGIN - 44,
-    FOOTER_RULE = 909,
-    FOOTER_BASELINE = 941,
     FALLBACK_GLYPH_INDEX = '?' - ' ',
 };
 
@@ -234,20 +230,49 @@ static line_t measure_font(const char *text, int width, const font_t *font)
     return visible;
 }
 
-static void set_gray(uint8_t *pixels, int x, int y, uint8_t shade)
+// Each render owns its transform. The display task may paint a battery while
+// the coordinator renders a neighboring page into a different slot.
+typedef struct {
+    uint8_t *pixels;
+    int width, height;
+    reading_orientation_t orientation;
+} canvas_t;
+
+static canvas_t canvas(uint8_t *pixels, reading_orientation_t orientation)
 {
-    if (x < 0 || x >= LAYOUT_NATIVE_HEIGHT || y < 0 || y >= LAYOUT_NATIVE_WIDTH) {
-        return;
-    }
-    int native_x = LAYOUT_NATIVE_WIDTH - 1 - y;
-    uint8_t *byte = &pixels[x * (LAYOUT_NATIVE_WIDTH / 2) + native_x / 2];
-    unsigned shift = (native_x & 1) * 4;
-    if (shade < ((*byte >> shift) & 0x0f)) {
-        *byte = (*byte & ~(0x0fu << shift)) | (shade << shift);
-    }
+    if (orientation == PORTRAIT)
+        return (canvas_t){pixels, LAYOUT_NATIVE_HEIGHT, LAYOUT_NATIVE_WIDTH, orientation};
+    return (canvas_t){pixels, LAYOUT_NATIVE_WIDTH, LAYOUT_NATIVE_HEIGHT, orientation};
 }
 
-static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baseline, int scale, const font_t *font)
+static void paint_pixel(canvas_t c, int x, int y, uint8_t shade, bool replace)
+{
+    if (x < 0 || x >= c.width || y < 0 || y >= c.height) return;
+    if (c.orientation == PORTRAIT) {
+        int row = x;
+        x = LAYOUT_NATIVE_WIDTH - 1 - y;
+        y = row;
+    } else if (c.orientation == LANDSCAPE_LEFT) {
+        x = c.width - 1 - x;
+        y = c.height - 1 - y;
+    }
+    uint8_t *byte = &c.pixels[y * (LAYOUT_NATIVE_WIDTH / 2) + x / 2];
+    unsigned shift = (x & 1) * 4;
+    if (replace || shade < ((*byte >> shift) & 0x0f))
+        *byte = (*byte & ~(0x0fu << shift)) | (shade << shift);
+}
+
+static void canvas_gray(canvas_t c, int x, int y, uint8_t shade)
+{
+    paint_pixel(c, x, y, shade, false);
+}
+
+static void set_gray(uint8_t *pixels, int x, int y, uint8_t shade)
+{
+    canvas_gray(canvas(pixels, PORTRAIT), x, y, shade);
+}
+
+static void draw_glyph(canvas_t c, const glyph_t *glyph, int x, int baseline, int scale, const font_t *font)
 {
     const uint8_t *bitmap = &font->bitmap[glyph->bitmap_offset];
     unsigned index = 0;
@@ -257,14 +282,14 @@ static void draw_glyph(uint8_t *pixels, const glyph_t *glyph, int x, int baselin
             if (coverage != 0) {
                 for (int dx = 0; dx < scale; ++dx)
                     for (int dy = 0; dy < scale; ++dy)
-                        set_gray(pixels, x + scale * (glyph->left + column) + dx,
+                        canvas_gray(c, x + scale * (glyph->left + column) + dx,
                                  baseline + scale * (glyph->top + row) + dy, 15 - coverage);
             }
         }
     }
 }
 
-static void draw_font(uint8_t *pixels, line_t line, int x, int baseline, const font_t *font, bool heavy)
+static void canvas_draw_font(canvas_t c, line_t line, int x, int baseline, const font_t *font, bool heavy)
 {
     const char *cursor = line.start;
     while (cursor < line.end) {
@@ -276,11 +301,16 @@ static void draw_font(uint8_t *pixels, line_t line, int x, int baseline, const f
 
         const glyph_t *glyph = next_glyph(&cursor, font);
         if (glyph != NULL) {
-            draw_glyph(pixels, glyph, x, baseline, 1, font);
-            if (heavy) draw_glyph(pixels, glyph, x + 1, baseline, 1, font);
+            draw_glyph(c, glyph, x, baseline, 1, font);
+            if (heavy) draw_glyph(c, glyph, x + 1, baseline, 1, font);
             x += glyph->advance;
         }
     }
+}
+
+static void draw_font(uint8_t *pixels, line_t line, int x, int baseline, const font_t *font, bool heavy)
+{
+    canvas_draw_font(canvas(pixels, PORTRAIT), line, x, baseline, font, heavy);
 }
 
 static line_t measure_line(const char *text, int width)
@@ -288,9 +318,14 @@ static line_t measure_line(const char *text, int width)
     return measure_font(text, width, ui_font);
 }
 
+static void canvas_draw_line(canvas_t c, line_t line, int x, int baseline)
+{
+    canvas_draw_font(c, line, x, baseline, ui_font, false);
+}
+
 static void draw_line(uint8_t *pixels, line_t line, int x, int baseline)
 {
-    draw_font(pixels, line, x, baseline, ui_font, false);
+    canvas_draw_line(canvas(pixels, PORTRAIT), line, x, baseline);
 }
 
 typedef struct {
@@ -309,12 +344,12 @@ static body_t body_style(const reading_style_t c)
     };
 }
 
-static const char *body_text(uint8_t *pixels, const char *cursor, body_t body, int y, int bottom)
+static const char *body_text(canvas_t c, const char *cursor, body_t body, int y, int bottom)
 {
-    int width = LAYOUT_NATIVE_HEIGHT - 2 * body.margin;
+    int width = c.width - 2 * body.margin;
     while (*cursor && y <= bottom) {
         line_t line = measure_font(cursor, width, body.font);
-        if (pixels) draw_font(pixels, line, body.margin, y, body.font, body.heavy);
+        if (c.pixels) canvas_draw_font(c, line, body.margin, y, body.font, body.heavy);
         cursor = line.next;
         y += body.step + line.paragraph_gap;
     }
@@ -341,54 +376,70 @@ size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char 
     return layout_reading_page(pixels, text, offset, footer, defaults);
 }
 
-static void page_footer(uint8_t *pixels, const char *footer)
+static void page_footer(canvas_t c, const char *footer)
 {
-    if (pixels != NULL && footer != NULL && *footer != '\0') {
-        for (int x = MARGIN; x < LAYOUT_NATIVE_HEIGHT - MARGIN; ++x) {
-            set_gray(pixels, x, FOOTER_RULE, 8);
+    if (c.pixels != NULL && footer != NULL && *footer != '\0') {
+        for (int x = MARGIN; x < c.width - MARGIN; ++x) {
+            canvas_gray(c, x, c.height - 51, 8);
         }
-        line_t line = measure_line(footer, BATTERY_X - 10 - MARGIN);
-        int x = (LAYOUT_NATIVE_HEIGHT - line.width) / 2;
-        if (x + line.width > BATTERY_X - 10) x = BATTERY_X - 10 - line.width;
-        draw_line(pixels, line, x, FOOTER_BASELINE);
+        int battery_x = c.width - MARGIN - 44;
+        line_t line = measure_line(footer, battery_x - 10 - MARGIN);
+        int x = (c.width - line.width) / 2;
+        if (x + line.width > battery_x - 10) x = battery_x - 10 - line.width;
+        canvas_draw_line(c, line, x, c.height - 19);
     }
+}
+
+static size_t plain_page(canvas_t c, const char *text, size_t offset,
+                           const char *footer, const reading_style_t style)
+{
+    if (c.pixels) memset(c.pixels, 0xff, LAYOUT_PAGE_BYTES);
+    const char *cursor = body_text(c, text + offset, body_style(style), FIRST_BASELINE, c.height - 79);
+
+    page_footer(c,footer);
+    if (c.pixels) apply_ink(c.pixels, style[TYPE_INK]);
+    return (size_t)(cursor - text);
 }
 
 size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
                            const char *footer, const reading_style_t style)
 {
-    if (pixels) memset(pixels, 0xff, LAYOUT_PAGE_BYTES);
-    const char *cursor = body_text(pixels, text + offset, body_style(style), FIRST_BASELINE, LAST_BASELINE);
-
-    page_footer(pixels,footer);
-    if (pixels) apply_ink(pixels, style[TYPE_INK]);
-    return (size_t)(cursor - text);
+    return plain_page(canvas(pixels, PORTRAIT), text, offset, footer, style);
 }
 
-static void battery_at(uint8_t *pixels, int mv, int top)
+static void battery_at(canvas_t c, int mv, int top)
 {
     // Approximate bands for a single 4.2 V LiPo under light load.
     int bars = (mv >= 3550) + (mv >= 3700) + (mv >= 3820) + (mv >= 4150);
     for (int x = 0; x < 44; ++x) {
-        // Both reserved positions start on an even portrait row.
-        memset(pixels + (BATTERY_X + x) * (LAYOUT_NATIVE_WIDTH / 2) + (LAYOUT_NATIVE_WIDTH - top - 22) / 2, 0xff, 11);
-        if (mv < 2000 || mv > 4350) continue;
         for (int y = 0; y < 22; ++y) {
             bool outline = x < 40 && (x < 2 || x >= 38 || y < 2 || y >= 20);
             bool terminal = x >= 40 && y >= 6 && y < 16;
             bool fill = y >= 5 && y < 17 && x >= 5 && x < 5 + bars * 8 && (x - 5) % 8 < 6;
-            if (outline || terminal || fill) set_gray(pixels, BATTERY_X + x, top + y, 0);
+            bool black = mv >= 2000 && mv <= 4350 && (outline || terminal || fill);
+            paint_pixel(c, c.width - MARGIN - 44 + x, top + y, black ? 0 : 15, true);
         }
     }
 }
 
-void layout_battery(uint8_t *pixels, int mv) { battery_at(pixels, mv, 920); }
-void layout_library_battery(uint8_t *pixels, int mv) { battery_at(pixels, mv, 48); }
+void layout_book_battery(uint8_t *pixels, int mv, reading_orientation_t orientation)
+{
+    canvas_t c = canvas(pixels, orientation);
+    battery_at(c, mv, c.height - 40);
+}
+
+void layout_battery(uint8_t *pixels, int mv) { layout_book_battery(pixels, mv, PORTRAIT); }
+void layout_library_battery(uint8_t *pixels, int mv) { battery_at(canvas(pixels, PORTRAIT), mv, 48); }
+
+static void canvas_ink(canvas_t p, int x, int y, int w, int h)
+{
+    for (int i = x; i < x + w; ++i)
+        for (int j = y; j < y + h; ++j) canvas_gray(p, i, j, 0);
+}
 
 static void ink(uint8_t *p, int x, int y, int w, int h)
 {
-    for (int i = x; i < x + w; ++i)
-        for (int j = y; j < y + h; ++j) set_gray(p, i, j, 0);
+    canvas_ink(canvas(p, PORTRAIT), x, y, w, h);
 }
 
 // Invert both nibbles together to preserve the glyphs' antialiasing.
@@ -406,7 +457,7 @@ static void centered(uint8_t *p, const char *s, int center, int baseline)
     draw_line(p, line, center - line.width / 2, baseline);
 }
 
-static void clipped(uint8_t *p, const char *text, int x, int baseline, int width)
+static void canvas_clipped(canvas_t p, const char *text, int x, int baseline, int width)
 {
     line_t line = measure_line(text, width);
     if (*line.next) {
@@ -421,9 +472,14 @@ static void clipped(uint8_t *p, const char *text, int x, int baseline, int width
             line.end = next;
             line.width += advance;
         }
-        draw_line(p, dots, x + line.width, baseline);
+        canvas_draw_line(p, dots, x + line.width, baseline);
     }
-    draw_line(p, line, x, baseline);
+    canvas_draw_line(p, line, x, baseline);
+}
+
+static void clipped(uint8_t *p, const char *text, int x, int baseline, int width)
+{
+    canvas_clipped(canvas(p, PORTRAIT), text, x, baseline, width);
 }
 
 static void book_name(char title[280], const char *name)
@@ -439,7 +495,7 @@ static void heading(uint8_t *p, const char *title)
     int x = MARGIN;
     for (const char *s = title; *s; ) {
         const glyph_t *g = next_glyph(&s, ui_font);
-        draw_glyph(p, g, x, 74, 2, ui_font);
+        draw_glyph(canvas(p, PORTRAIT), g, x, 74, 2, ui_font);
         x += 2 * g->advance;
     }
 }
@@ -490,12 +546,17 @@ static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int left, int
 
 static const font_t *const small = &faces[0][0];
 
+static void canvas_frame(canvas_t p, int x, int y, int w, int h, int thickness)
+{
+    canvas_ink(p, x, y, w, thickness);
+    canvas_ink(p, x, y+h-thickness, w, thickness);
+    canvas_ink(p, x, y, thickness, h);
+    canvas_ink(p, x+w-thickness, y, thickness, h);
+}
+
 static void frame(uint8_t *p, int x, int y, int w, int h, int thickness)
 {
-    ink(p, x, y, w, thickness);
-    ink(p, x, y+h-thickness, w, thickness);
-    ink(p, x, y, thickness, h);
-    ink(p, x+w-thickness, y, thickness, h);
+    canvas_frame(canvas(p, PORTRAIT), x, y, w, h, thickness);
 }
 
 static void grid_label(uint8_t *page, const char *text, int cx, int baseline, int width, bool bold)
@@ -688,13 +749,18 @@ void layout_library(uint8_t *p, const library_layout_t *v)
         if (v->covers[i]) draw_cover(p, v->covers[i], 43, 179+112*i, false, v->monochrome_covers);
 }
 
-static void settings_row(uint8_t *p, int y, const char *name, const char *value, bool selected)
+static void option_row(uint8_t *p, int y, int height, const char *name, const char *value, bool selected)
 {
     line_t right = measure_line(value, TEXT_WIDTH);
-    draw_line(p, right, 492 - right.width, y + 34);
-    draw_line(p, measure_line(name, 432 - right.width), 48, y + 34);
-    if (selected) highlight(p, MARGIN, y, TEXT_WIDTH, 48);
-    ink(p, MARGIN, y + 48, TEXT_WIDTH, 1);
+    draw_line(p, right, 492 - right.width, y + height/2 + 10);
+    draw_line(p, measure_line(name, 432 - right.width), 48, y + height/2 + 10);
+    if (selected) highlight(p, MARGIN, y, TEXT_WIDTH, height);
+    ink(p, MARGIN, y + height, TEXT_WIDTH, 1);
+}
+
+static void settings_row(uint8_t *p, int y, const char *name, const char *value, bool selected)
+{
+    option_row(p, y, 48, name, value, selected);
 }
 
 static void settings_text(uint8_t *p, const char *text, int y, int bottom)
@@ -710,7 +776,7 @@ static void settings_text(uint8_t *p, const char *text, int y, int bottom)
 void layout_settings(uint8_t *p, const settings_layout_t *view)
 {
     static const char *const labels[] = {
-        "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Library",
+        "Resume on boot", "Page refresh", "Full refresh after", "Typography", "Orientation", "Library",
         "Menu refresh", "Full refresh after", "Refresh now",
         "Deep clean", "Idle sleep", "Sleep now", "Done"
     };
@@ -740,8 +806,8 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
                 draw_line(p, measure_line(group, TEXT_WIDTH), MARGIN, y + 26);
                 y += 32;
             }
-            settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
-            y += 50;
+            option_row(p, y, 44, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
+            y += 46;
         }
         const char *help = view->help;
         for (int baseline = 837; *help && baseline <= 870; baseline += 32) {
@@ -801,7 +867,7 @@ void layout_typography(uint8_t *p, const typography_t *view, const char *sample)
     heading(p, "Type lab");
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     const char *cursor = sample && *sample ? sample : fallback;
-    body_text(p, cursor, body, 149, 510);
+    body_text(canvas(p, PORTRAIT), cursor, body, 149, 510);
     ink(p, MARGIN, 536, TEXT_WIDTH, 2);
     for (unsigned i = 0; i < TYPE_FIELDS; ++i)
         settings_row(p, 540 + i * 50, labels[i], values[i], i == view->field);
@@ -838,11 +904,12 @@ static void reading_footer(uint8_t *p, bool contents)
 void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
 {
     static const char *const labels[] = {
-        "Continue reading", "Table of contents", "Typography", "Images and links", "Refresh page", "Settings", "Back to library"
+        "Continue reading", "Table of contents", "Typography", "Images and links", "Orientation", "Refresh page", "Settings", "Back to library"
     };
     static const char *const help[] = {
         "Return to the open page.", "Choose a chapter or section.", "Adjust the text for all books.",
         "Enlarge an image or follow a local link on this page.",
+        "Press to rotate all books. Choose Continue reading to see the page.",
         "Clear shadows and redraw this page.", "Change refresh, sleep and reading options.",
         "Save your place and show the library."
     };
@@ -855,11 +922,8 @@ void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
     draw_line(p, right, MARGIN + TEXT_WIDTH - right.width, 210);
     ink(p, MARGIN, 251, TEXT_WIDTH, 1);
     for (unsigned i = 0; i < READ_COUNT; ++i) {
-        int y = 252 + i * 64;
-        clipped(p, labels[i], 48, y+42, 408);
-        clipped(p, ">", 474, y+42, 32);
-        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 62);
-        ink(p, MARGIN, y+62, TEXT_WIDTH, 1);
+        const char *value = i == READ_ORIENTATION ? (v->orientation ? v->orientation : "Portrait") : ">";
+        option_row(p, 252 + i * 56, 54, labels[i], value, v->focus == i);
     }
     settings_text(p, v->notice ? v->notice : help[v->focus], 741, 853);
     reading_footer(p, false);

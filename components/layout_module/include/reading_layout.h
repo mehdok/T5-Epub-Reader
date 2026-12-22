@@ -2,12 +2,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { READ_CONTINUE, READ_CONTENTS, READ_TYPE, READ_ITEMS, READ_REFRESH, READ_SETTINGS, READ_LIBRARY, READ_COUNT };
+enum { READ_CONTINUE, READ_CONTENTS, READ_TYPE, READ_ITEMS, READ_ORIENTATION, READ_REFRESH, READ_SETTINGS, READ_LIBRARY, READ_COUNT };
 enum { TOC_ROWS = 7, TOC_PREVIOUS = TOC_ROWS, TOC_NEXT, TOC_BACK, TOC_END };
 
 typedef struct {
     const char *title, *section, *notice;
     unsigned page, focus;
+    const char *orientation;
 } reading_layout_t;
 
 typedef struct {

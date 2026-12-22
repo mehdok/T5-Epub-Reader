@@ -14,6 +14,7 @@ static char *text, *scratch;
 static const char *book;
 static unsigned chapter, page, last;
 static uint32_t *starts;
+static reading_orientation_t orientation;
 static reading_style_t style = READING_DEFAULTS;
 // Keep the original text anchor through repeated changes of page boundaries.
 static uint32_t anchor_offset;
@@ -51,7 +52,7 @@ static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
 
 static size_t render(uint8_t *pixels, size_t start, const char *footer)
 {
-    return layout_document_page(pixels,text,start,footer,style,&active,image_for);
+    return layout_document_page(pixels,text,start,footer,style,&active,image_for,orientation);
 }
 
 static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
@@ -95,12 +96,13 @@ static void paginate(uint32_t anchor)
     anchor_offset = anchor != UINT32_MAX && anchor < strlen(text) ? anchor : starts[page];
 }
 
-void app_reader_reflow(const reading_style_t choices)
+void app_reader_reflow(const reading_style_t choices, reading_orientation_t direction)
 {
-    if (!memcmp(style, choices, sizeof(style))) return;
-    bool rewrap = style[TYPE_FACE] != choices[TYPE_FACE] || style[TYPE_SIZE] != choices[TYPE_SIZE] ||
+    bool rewrap = (orientation == PORTRAIT) != (direction == PORTRAIT) ||
+                  style[TYPE_FACE] != choices[TYPE_FACE] || style[TYPE_SIZE] != choices[TYPE_SIZE] ||
                   style[TYPE_LEADING] != choices[TYPE_LEADING] || style[TYPE_MARGIN] != choices[TYPE_MARGIN];
     memcpy(style, choices, sizeof(style));
+    orientation = direction;
     if (rewrap) paginate(anchor_offset);
 }
 
@@ -138,15 +140,19 @@ static esp_err_t load(const char *path, unsigned index, int direction, uint32_t 
     return ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_t choices)
+esp_err_t app_reader_open(const char *path, location_t pos, const reading_style_t choices, reading_orientation_t direction)
 {
+    reading_orientation_t previous_direction = orientation;
+    orientation = direction;
     reading_style_t previous;
     memcpy(previous, style, sizeof(style));
     memcpy(style, choices, sizeof(style));
     esp_err_t err = load(path, pos.chapter, 1, pos.offset);
     if (err == ESP_ERR_NOT_FOUND && pos.chapter) err = load(path, 0, 1, 0);
-    if (err != ESP_OK) memcpy(style, previous, sizeof(style));
-    else { has_origin = false; app_reader_release_contents(); }
+    if (err != ESP_OK) {
+        orientation = previous_direction;
+        memcpy(style, previous, sizeof(style));
+    } else { has_origin = false; app_reader_release_contents(); }
     return err;
 }
 
@@ -332,7 +338,7 @@ bool app_reader_figure(unsigned index, uint8_t *pixels, unsigned zoom)
     if (!item || !item->image) return false;
     rich_bitmap_t image = image_for(item,true);
     if (!image.pixels) return false;
-    layout_figure_view(pixels,image,zoom ? zoom-1 : 0,zoom ? 4 : 1);
+    layout_figure_view(pixels,image,zoom ? zoom-1 : 0,zoom ? 4 : 1,orientation);
     return true;
 }
 

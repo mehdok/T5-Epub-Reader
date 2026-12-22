@@ -79,6 +79,12 @@ int main(void)
     assert(session.library.order == LIBRARY_FILENAME);
     m.library = false;
     menu_move(&m, -1, &session, 0);
+    assert(m.option == OPT_ORIENTATION);
+    for (unsigned i = 1; i <= ORIENTATION_COUNT; ++i) {
+        menu_change(&session, m.option, 0);
+        assert(session.orientation == i % ORIENTATION_COUNT);
+    }
+    menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_TYPOGRAPHY);
     menu_move(&m, -1, &session, 0);
     assert(m.option == OPT_RESUME);

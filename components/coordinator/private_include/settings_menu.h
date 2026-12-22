@@ -71,6 +71,9 @@ static inline void library_change(library_preferences_t *v, unsigned option)
 static inline void menu_change(reader_session_t *s, unsigned option, unsigned build_limit)
 {
     switch (option) {
+    case OPT_ORIENTATION:
+        s->orientation = (s->orientation + 1) % ORIENTATION_COUNT;
+        break;
     case OPT_RESUME:
         s->resume_on_boot = !s->resume_on_boot;
         break;

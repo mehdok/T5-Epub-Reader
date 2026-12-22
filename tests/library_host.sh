@@ -21,5 +21,5 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_DEFAULT_SOURCE
   components/app/app_reader.c tests/host/rich_reader_test.c -lz -o "$tmp/rich"
 (cd "$tmp" && ./rich)
 if [ -n "${2:-}" ]; then
-  (cd "$tmp" && ./rich "$2" "${3:-.}")
+  (cd "$tmp" && ./rich "$2" "${3:-.}" "${4:-0}")
 fi

@@ -195,6 +195,21 @@ static void test_book(void)
     fail_partial = false;
     page[0] ^= 1;
     show(DISPLAY_BOOK, 0, REFRESH_FULL);
+    memset(page, 0xff, sizeof(page));
+    options.orientation = LANDSCAPE_RIGHT;
+    options.mode = PARTIAL_FAST;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL);
+    page[0] = 0;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FAST);
+    state.waking = true;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_SKIP);
+    state.waking = true;
+    options.orientation = LANDSCAPE_LEFT;
+    assert(refresh_present(&state, &record, page, DISPLAY_BOOK, options) == ESP_OK);
+    assert(state.action == REFRESH_FULL);
     puts("Book refresh modes, wake, cleanup and transfer recovery passed");
 }
 

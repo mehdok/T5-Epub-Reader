@@ -1,5 +1,6 @@
 #pragma once
 #include "esp_err.h"
+#include "reading_orientation.h"
 #include <stdint.h>
 #include <stdbool.h>
 esp_err_t display_manager_init(void);
@@ -20,6 +21,7 @@ typedef struct {
     unsigned limit;
     partial_mode_t mode;
     display_action_t action;
+    reading_orientation_t orientation;
 } display_options_t;
 void display_manager_submit_view(unsigned index, int64_t accepted_us, display_view_t view,
                                  display_options_t options);

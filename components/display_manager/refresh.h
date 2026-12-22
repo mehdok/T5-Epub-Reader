@@ -18,6 +18,7 @@ typedef struct {
     unsigned count; // Library and settings
     unsigned page_count;
     display_view_t view;
+    reading_orientation_t orientation;
     bool valid;
 } refresh_record_t;
 

@@ -9,6 +9,7 @@
 #include <string.h>
 
 static const char *path;
+static reading_orientation_t orientation;
 static char text[512*1024];
 static uint8_t page[LAYOUT_PAGE_BYTES], other[LAYOUT_PAGE_BYTES], *raster;
 static unsigned images, failures, pages;
@@ -47,16 +48,16 @@ static void walk(const char *dir)
         for (unsigned i=0; i<doc.resource_count; ++i) resources += doc.resources[i].image;
         unsigned n = 0;
         for (unsigned pos=0; pos<doc.length; ++n) {
-            unsigned next = layout_document_page(NULL,text,pos,NULL,defaults,&doc,image);
+            unsigned next = layout_document_page(NULL,text,pos,NULL,defaults,&doc,image,orientation);
             assert(next > pos && next <= doc.length && n < 8192);
             char footer[48];
             snprintf(footer,sizeof(footer),"Chapter %u    Page %u",chapter+1,n+1);
-            assert(layout_document_page(page,text,pos,footer,defaults,&doc,image) == next);
+            assert(layout_document_page(page,text,pos,footer,defaults,&doc,image,orientation) == next);
             if (dir && chapter<12 && n<32) export_page(dir,chapter,n);
             if (!n || !dir) {
                 reading_style_t binary = READING_DEFAULTS;
                 binary[TYPE_INK] = 2;
-                assert(layout_document_page(other,text,pos,footer,binary,&doc,image)==next);
+                assert(layout_document_page(other,text,pos,footer,binary,&doc,image,orientation)==next);
                 for (unsigned i=0; i<sizeof(other); ++i)
                     assert(other[i]==0 || other[i]==15 || other[i]==240 || other[i]==255);
             }
@@ -69,12 +70,33 @@ static void walk(const char *dir)
     assert(chapter && pages);
     epub_document_clear(&doc);
     free(raster);
+    raster = NULL;
+}
+
+static void check_rotation(void)
+{
+    layout_book_battery(page, 3900, LANDSCAPE_LEFT);
+    layout_book_battery(other, 3900, LANDSCAPE_RIGHT);
+    for (size_t i = 0; i < sizeof(page); ++i) {
+        uint8_t b = other[sizeof(page)-1-i];
+        assert(page[i] == (uint8_t)((b >> 4) | (b << 4)));
+    }
+    layout_book_battery(page, 0, LANDSCAPE_LEFT);
+    layout_book_battery(other, 0, LANDSCAPE_RIGHT);
 }
 
 static void navigation(void)
 {
     assert(app_reader_init()==ESP_OK);
-    assert(app_reader_open(path,(location_t){0},defaults)==ESP_OK);
+    assert(app_reader_open(path,(location_t){0},defaults, PORTRAIT)==ESP_OK);
+    for (unsigned zoom = 0; zoom <= 4; ++zoom) {
+        app_reader_reflow(defaults, LANDSCAPE_LEFT);
+        assert(app_reader_figure(0,page,zoom));
+        app_reader_reflow(defaults, LANDSCAPE_RIGHT);
+        assert(app_reader_figure(0,other,zoom));
+        check_rotation();
+    }
+    app_reader_reflow(defaults, PORTRAIT);
     assert(app_reader_item_count()==2);
     char label[128];
     assert(app_reader_item(0,label,sizeof(label)));
@@ -99,14 +121,26 @@ static void navigation(void)
     assert(!memcmp(page,other,sizeof(page)));
     location_t pos = app_reader_position();
     assert(pos.offset & 0x80000000u);
-    assert(app_reader_open(path,pos,defaults)==ESP_OK);
+    app_reader_reflow(defaults, LANDSCAPE_LEFT);
+    assert(app_reader_position().offset == pos.offset);
+    app_reader_render(page,0);
+    app_reader_reflow(defaults, LANDSCAPE_RIGHT);
+    assert(app_reader_position().offset == pos.offset);
+    app_reader_render(other,0);
+    check_rotation();
+    assert(app_reader_open(path,pos,defaults,LANDSCAPE_RIGHT)==ESP_OK);
+    app_reader_render(page,0);
+    assert(!memcmp(page,other,sizeof(page)));
+    app_reader_reflow(defaults, PORTRAIT);
+    app_reader_render(page,0);
+    assert(app_reader_open(path,pos,defaults, PORTRAIT)==ESP_OK);
     app_reader_render(other,0);
     assert(!memcmp(page,other,sizeof(page)));
     assert(epub_read_chapter(path,0,text,sizeof(text))==ESP_OK);
     const char *passage = strstr(text,"legacy passage");
     assert(passage);
     pos.offset = passage-text;
-    assert(app_reader_open(path,pos,defaults)==ESP_OK);
+    assert(app_reader_open(path,pos,defaults, PORTRAIT)==ESP_OK);
     unsigned translated = app_reader_position().offset & 0x7fffffffu;
     rich_document_t doc = {0};
     assert(epub_read_document(path,0,text,sizeof(text),NULL,&doc)==ESP_OK);
@@ -118,10 +152,17 @@ static void navigation(void)
 
 int main(int argc, char **argv)
 {
+    orientation = argc > 3 ? atoi(argv[3]) : PORTRAIT;
+    assert((unsigned)orientation < ORIENTATION_COUNT);
     path = argc > 1 ? argv[1] : "technical.epub";
     walk(argc > 2 ? argv[2] : NULL);
     if (argc == 1) {
         assert(images == 2 && !failures);
+        for (orientation = LANDSCAPE_LEFT; orientation < ORIENTATION_COUNT; ++orientation) {
+            pages = images = failures = 0;
+            walk(NULL);
+            assert(images && !failures);
+        }
         navigation();
     }
 }

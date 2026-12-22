@@ -30,7 +30,7 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | --- | --- |
 | Books | Put EPUBs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` (case insensitive). |
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
-| Session | The current v6 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography and library preferences. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
+| Session | The current v7 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography, library preferences and reading orientation. Version 7 appends a 32-bit orientation field before the CRC (0 portrait, 1 landscape left, 2 landscape right). Versions 1–6 open in portrait. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
 | Per-book progress | Each v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
 | Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails, contents and grayscale figures. |
 

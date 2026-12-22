@@ -22,7 +22,7 @@ static const font_t *run_face(rich_style_t s, const reading_style_t choice)
 }
 
 // Slant the existing glyphs for emphasis without changing their advance.
-static void rich_glyph(uint8_t *p, const glyph_t *g, const font_t *face, int x, int baseline,
+static void rich_glyph(canvas_t p, const glyph_t *g, const font_t *face, int x, int baseline,
                        rich_style_t s, bool heavy)
 {
     const uint8_t *bitmap = face->bitmap + g->bitmap_offset;
@@ -34,15 +34,15 @@ static void rich_glyph(uint8_t *p, const glyph_t *g, const font_t *face, int x, 
             int shade = 15-((bitmap[k/2] >> (k%2 ? 0 : 4)) & 15);
             if (shade == 15) continue;
             int dx = x+g->left+skew+i;
-            set_gray(p,dx,baseline+y,shade);
-            if (heavy) set_gray(p,dx+1,baseline+y,shade);
+            canvas_gray(p,dx,baseline+y,shade);
+            if (heavy) canvas_gray(p,dx+1,baseline+y,shade);
         }
     }
 }
 
 // One glyph walk measures the line, then a second walk paints just the
 // accepted range. Fixed-width code preserves spaces even at a soft wrap.
-static unsigned rich_line(uint8_t *p, const rich_document_t *doc, const char *text,
+static unsigned rich_line(canvas_t p, const rich_document_t *doc, const char *text,
                           unsigned start, unsigned stop, int x, int baseline, int width,
                           const reading_style_t choice)
 {
@@ -74,23 +74,23 @@ static unsigned rich_line(uint8_t *p, const rich_document_t *doc, const char *te
         if (!pre && space) wrap = pos;
         if (pre && used >= width/3 && pos > start && strchr(" ,;([=/",text[pos-1]))
             wrap = pos;
-        if (!p && used+advance > width && pos > start)
+        if (!p.pixels && used+advance > width && pos > start)
             return wrap > start ? wrap : pos;
-        if (p && g && !space && text[pos] != '\x1c' && text[pos] != '\x1e') {
+        if (p.pixels && g && !space && text[pos] != '\x1c' && text[pos] != '\x1e') {
             rich_glyph(p,g,face,x+used,baseline,s,choice[TYPE_WEIGHT] || s.heading || (s.flags & RT_BOLD));
         }
-        if (p && (s.flags & (RT_LINK|RT_UNDERLINE))) ink(p,x+used,baseline+4,advance,1);
+        if (p.pixels && (s.flags & (RT_LINK|RT_UNDERLINE))) canvas_ink(p,x+used,baseline+4,advance,1);
         used += advance;
         pos = next-text;
     }
     return pos;
 }
 
-static void paint_bitmap(uint8_t *p, rich_bitmap_t image, int left, int top,
+static void paint_bitmap(canvas_t p, rich_bitmap_t image, int left, int top,
                          unsigned width, unsigned height, bool mono)
 {
     // Area averaging keeps thin schematic lines visible when scaling down.
-    int16_t errors[2][LAYOUT_NATIVE_HEIGHT+2] = {0};
+    int16_t errors[2][LAYOUT_NATIVE_WIDTH+2] = {0};
     for (unsigned y = 0; y < height; ++y) {
         int16_t *row = errors[y%2]+1, *next = errors[1-y%2]+1;
         if (mono) memset(next,0,width*sizeof(*next));
@@ -114,7 +114,7 @@ static void paint_bitmap(uint8_t *p, rich_bitmap_t image, int left, int top,
                 next[x] += 5*error;
                 next[x+1] += error;
             }
-            set_gray(p,left+x,top+y,gray);
+            canvas_gray(p,left+x,top+y,gray);
         }
     }
 }
@@ -130,22 +130,22 @@ static void fit_figure(unsigned w, unsigned h, unsigned max_w, unsigned max_h,
     }
 }
 
-static void rich_marker(uint8_t *p, rich_style_t s, int x, int baseline)
+static void rich_marker(canvas_t p, rich_style_t s, int x, int baseline)
 {
     if (s.marker < 0) {
-        ink(p,x-19,baseline-12,9,7);
-        ink(p,x-18,baseline-13,7,9);
+        canvas_ink(p,x-19,baseline-12,9,7);
+        canvas_ink(p,x-18,baseline-13,7,9);
     } else if (s.marker) {
         char label[16];
         snprintf(label,sizeof(label),"%d.",s.marker);
         line_t line = measure_font(label,96,small);
-        draw_font(p,line,x-line.width-8,baseline,small,false);
+        canvas_draw_font(p,line,x-line.width-8,baseline,small,false);
     }
 }
 
 // Lay out short, single-paragraph cells together. Tall or complex rows fall
 // back to sequential cells, so an individual cell may still span pages.
-static unsigned table_row(uint8_t *p, const rich_document_t *doc, const char *text, unsigned pos,
+static unsigned table_row(canvas_t p, const rich_document_t *doc, const char *text, unsigned pos,
                           const reading_style_t choice, body_t body, int *top)
 {
     enum { COLUMNS = 4, LINES = 8 };
@@ -161,7 +161,7 @@ static unsigned table_row(uint8_t *p, const rich_document_t *doc, const char *te
         if (after < doc->length) ++after;
     } while (after < doc->length && text[after] == '\x1c');
     if (columns < 2) return pos;
-    int total = LAYOUT_NATIVE_HEIGHT-2*body.margin;
+    int total = p.width-2*body.margin;
     int w = total/(int)columns;
     for (unsigned c = 0; c < columns; ++c) {
         unsigned cursor = start[c][0];
@@ -169,18 +169,18 @@ static unsigned table_row(uint8_t *p, const rich_document_t *doc, const char *te
             if (lines[c] == LINES) return pos;
             unsigned n = lines[c]++;
             start[c][n] = cursor;
-            cursor = rich_line(NULL,doc,text,cursor,end[c],0,0,w-16,choice);
+            cursor = rich_line((canvas_t){0},doc,text,cursor,end[c],0,0,w-16,choice);
             stop[c][n] = cursor;
             while (cursor < end[c] && text[cursor] == ' ') ++cursor;
         }
         if (lines[c] > tallest) tallest = lines[c];
     }
     int height = tallest*body.step+10;
-    if (*top+height > 896) return 0;
-    if (p) {
+    if (*top+height > p.height-64) return 0;
+    if (p.pixels) {
         for (unsigned c = 0; c < columns; ++c) {
             int x = body.margin+w*c;
-            frame(p,x,*top,w+1,height,1);
+            canvas_frame(p,x,*top,w+1,height,1);
             for (unsigned n = 0; n < lines[c]; ++n)
                 rich_line(p,doc,text,start[c][n],stop[c][n],x+7,*top+5+body.size+n*body.step,w-16,choice);
         }
@@ -189,11 +189,13 @@ static unsigned table_row(uint8_t *p, const rich_document_t *doc, const char *te
     return after;
 }
 
-size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const char *footer,
-                            const reading_style_t choice, const rich_document_t *doc, rich_image_fn image)
+size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, const char *footer,
+                            const reading_style_t choice, const rich_document_t *doc, rich_image_fn image,
+                            reading_orientation_t orientation)
 {
-    if (!doc || !doc->count) return layout_reading_page(p,text,offset,footer,choice);
-    if (p) memset(p,255,LAYOUT_PAGE_BYTES);
+    canvas_t p = canvas(pixels, orientation);
+    if (!doc || !doc->count) return plain_page(p,text,offset,footer,choice);
+    if (p.pixels) memset(p.pixels,255,LAYOUT_PAGE_BYTES);
     body_t body = body_style(choice);
     int top = 22;
     unsigned pos = offset;
@@ -206,7 +208,7 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
         int left = body.margin+inset;
         if (s.marker && left < 40) left = 40;
         if (s.marker >= 10 && left < 86) left = 86;
-        int width = LAYOUT_NATIVE_HEIGHT-body.margin-left-5;
+        int width = p.width-body.margin-left-5;
         if (text[pos] == '\x1e' && (s.flags & (RT_IMAGE|RT_RULE))) {
             rich_resource_t *item = s.resource ? &doc->resources[s.resource-1] : NULL;
             unsigned end = pos+1;
@@ -215,9 +217,9 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
             if (item && image && item->image) {
                 image(item,false);
                 if (item->width && item->height) {
-                    unsigned available = LAYOUT_NATIVE_HEIGHT-2*body.margin;
+                    unsigned available = p.width-2*body.margin;
                     if (item->width < available) available = item->width;
-                    fit_figure(item->width,item->height,available,760,&w,&h);
+                    fit_figure(item->width,item->height,available,orientation == PORTRAIT ? 760 : 400,&w,&h);
                 }
             }
             if (!h && !(s.flags & RT_RULE) && end > pos+1) {
@@ -226,14 +228,14 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
                 continue;
             }
             int block = (s.flags & RT_RULE) ? 24 : h ? (int)h+14 : 48;
-            if (top+block > 894 && pos > offset) break;
-            if (p) {
-                if (s.flags & RT_RULE) ink(p,left,top+10,width,2);
+            if (top+block > p.height-66 && pos > offset) break;
+            if (p.pixels) {
+                if (s.flags & RT_RULE) canvas_ink(p,left,top+10,width,2);
                 else {
                     rich_bitmap_t bitmap = h ? image(item,true) : (rich_bitmap_t){0};
                     if (bitmap.pixels)
-                        paint_bitmap(p,bitmap,(LAYOUT_NATIVE_HEIGHT-w)/2,top+5,w,h,choice[TYPE_INK]!=0);
-                    else clipped(p,end > pos+1 ? text+pos+1 : "[Image unavailable]",left,top+31,width);
+                        paint_bitmap(p,bitmap,(p.width-w)/2,top+5,w,h,choice[TYPE_INK]!=0);
+                    else canvas_clipped(p,end > pos+1 ? text+pos+1 : "[Image unavailable]",left,top+31,width);
                 }
             }
             top += block;
@@ -252,13 +254,13 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
         if (first && pos && (doc->runs[run_at(doc,pos-1)].style.flags & RT_PRE) &&
             !(s.flags & RT_PRE)) top += 10;
         int step = (s.flags & RT_PRE) ? 30 : s.heading ? 44 : body.step;
-        if (top+step > 896 && pos > offset) break;
-        if (first && s.heading && pos > offset && top+2*step+13 > 896) break;
-        unsigned stop = rich_line(NULL,doc,text,start,doc->length,left,0,width,choice);
-        if (p) {
+        if (top+step > p.height-64 && pos > offset) break;
+        if (first && s.heading && pos > offset && top+2*step+13 > p.height-64) break;
+        unsigned stop = rich_line((canvas_t){0},doc,text,start,doc->length,left,0,width,choice);
+        if (p.pixels) {
             int baseline = top + (s.heading ? 32 : (s.flags & RT_PRE) ? 23 : body.size);
-            if (s.flags & (RT_PRE|RT_QUOTE|RT_CELL)) ink(p,left-10,top,2,step);
-            if (cell) ink(p,left-10,top,width+10,1);
+            if (s.flags & (RT_PRE|RT_QUOTE|RT_CELL)) canvas_ink(p,left-10,top,2,step);
+            if (cell) canvas_ink(p,left-10,top,width+10,1);
             if (first) rich_marker(p,s,left,baseline);
             rich_line(p,doc,text,start,stop,left,baseline,width,choice);
         }
@@ -270,18 +272,20 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
             if (!(s.flags & (RT_PRE|RT_CELL))) top += s.heading ? 13 : PARAGRAPH_GAP;
         }
     }
-    if (p) {
+    if (p.pixels) {
         page_footer(p,footer);
-        apply_ink(p,choice[TYPE_INK]);
+        apply_ink(p.pixels,choice[TYPE_INK]);
     }
     return pos;
 }
 
-void layout_figure_view(uint8_t *p, rich_bitmap_t image, unsigned tile, unsigned tiles)
+void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, unsigned tiles,
+                        reading_orientation_t orientation)
 {
-    memset(p,255,LAYOUT_PAGE_BYTES);
+    canvas_t p = canvas(pixels, orientation);
+    memset(p.pixels,255,LAYOUT_PAGE_BYTES);
     unsigned width, height;
-    fit_figure(image.width,image.height,514,862,&width,&height);
+    fit_figure(image.width,image.height,p.width-26,p.height-98,&width,&height);
     if (tiles > 1) {
         unsigned col = tile%2, row = tile/2;
         unsigned x0 = image.width*col/2, y0 = image.height*row/2;
@@ -289,9 +293,9 @@ void layout_figure_view(uint8_t *p, rich_bitmap_t image, unsigned tile, unsigned
             for (unsigned x = 0; x < width; ++x) {
                 unsigned sy = y0+y*image.height/(2*height);
                 unsigned sx = x0+x*image.width/(2*width);
-                set_gray(p,(540-width)/2+x,(902-height)/2+y,(image.pixels[sy*image.width+sx]+8)/17);
+                canvas_gray(p,(p.width-width)/2+x,(p.height-58-height)/2+y,(image.pixels[sy*image.width+sx]+8)/17);
             }
-    } else paint_bitmap(p,image,(540-width)/2,(902-height)/2,width,height,false);
+    } else paint_bitmap(p,image,(p.width-width)/2,(p.height-58-height)/2,width,height,false);
     const char *labels[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
     page_footer(p,tiles == 1 ? "Fit    Press to zoom" : labels[tile%4]);
 }

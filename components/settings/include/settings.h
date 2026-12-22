@@ -2,6 +2,7 @@
 #include "app_types.h"
 #include "library_preferences.h"
 #include "reading_style.h"
+#include "reading_orientation.h"
 #include "esp_err.h"
 // One-based chapter for the library. Zero means no checkpoint.
 unsigned settings_saved_chapter(const char *path);
@@ -24,6 +25,7 @@ typedef struct {
     uint32_t page_limit;
     reading_style_t style;
     library_preferences_t library;
+    uint32_t orientation;
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

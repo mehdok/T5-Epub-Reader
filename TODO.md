@@ -49,7 +49,7 @@
 - [ ] Compare the same paragraph on the panel in Mono 8 and grayscale. Choose reading defaults after checking thin strokes, punctuation and long lines.
 - [x] Apply and save typography across books. Keep each book’s text offset through repagination and rebuild nearby cached pages.
 - [ ] Verify on the panel that changing size mid-chapter, sleeping and switching books preserve the current passage.
-- [ ] Add screen orientation while preserving reading location.
+- [x] Add one global orientation for book pages and the image viewer while preserving reading location. Keep menus in portrait.
 - [ ] Add reading progress display options and battery voltage information.
 
 ## 6. Rich EPUB reading
