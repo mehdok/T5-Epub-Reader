@@ -67,14 +67,14 @@ Optional separate buttons in **Reader buttons** must use different pins from the
 
 ## Settings
 
-Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Saved preferences update immediately on the inserted card. Typography is a temporary preview. If saving fails, choose Done to retry or use Back to leave with changes still pending. [Settings preview](docs/settings-screen.png) · [Cleanup confirmation](docs/deep-clean-screen.png)
+Select **Settings** in the library or hold IO21 or the wheel centre for 6 seconds and release. In Settings, use the wheel to move and press to select. With IO21, tap to move down, hold about 0.8 seconds to move up, hold about 1.5 seconds to change the selected option, or hold 2 seconds to return. Saved preferences update immediately on the inserted card. Typography changes save when you select Apply to all books. If saving fails, choose Done to retry or use Back to leave with changes still pending. [Settings preview](docs/settings-screen.png) · [Cleanup confirmation](docs/deep-clean-screen.png)
 
 | Setting | Default | Behaviour |
 |---|---|---|
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
-| Typography | Preview | Compare the current page or a built-in English sample. Exit without changing the book. |
+| Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
 | Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |
 | Full refresh after (Display) | 10 updates | Choose 10, 5, 3 or 1 partial updates. The next changed image gets a full refresh. Full mode skips this row and shows Always. |
 | Refresh now | | Force a full clear and redraw of Settings, even when nothing changed. Try this first for shadows. |
@@ -97,13 +97,15 @@ SDSPI uses MISO 16, MOSI 15, SCLK 11 and CS 42. The firmware creates a `reader` 
 
 The coordinator stages chapter changes in a second buffer and keeps previous, current and next bitmaps in PSRAM. While the UI task drives the panel, the coordinator renders neighboring pages into the other slots. A chapter crossing still requires synchronous archive access. In Fast page mode, the reader converts each cached page to monochrome during rendering.
 
-### Typography playground
+### Reading typography
 
-Open **Settings → Reading → Typography** while reading to start at the first word on your current page. Enter from the library for a fixed passage. Turn the wheel to change the highlighted value, tap to cycle through controls, and hold the centre for one second to return to Settings. With IO21 use Next and Previous to adjust, Select to change controls and Back to leave. Normal idle sleep still applies.
+Open **Settings → Reading → Typography** while reading to start at the first word on your current page. Enter from the library for a fixed passage. Turn the wheel to adjust the highlighted value and tap to advance. Tap **Apply to all books** to save to microSD, then leave Settings to read. Hold the centre for one second before applying to cancel. With IO21 use Next and Previous to adjust, Select to change controls and Back to leave. Normal idle sleep still applies.
 
 [See the on-device layout with Literata](docs/typography-screen.png). Compare Libre Baskerville, Literata, Bitter, Charis SIL, Source Serif 4 and Atkinson Hyperlegible at 23, 27 or 31 px. Heavier adds one pixel to the right of each stroke. Line spacing adjusts the distance between baselines. Margins apply equally to both sides.
 
-**Mono 8** matches Fast page rendering. Mono 6 makes strokes lighter and Mono 10 makes them darker. Grayscale uses a full redraw. Monochrome previews use the menu refresh policy. Leaving the preview discards the experiment. Book pagination, saved positions and the regular reading font stay unchanged.
+**Auto** uses Mono 8 for Fast page turns and grayscale for Full and Reduced flash. Choose Mono 6, 8 or 10 to keep monochrome text in any refresh mode. Mono 6 makes strokes lighter and Mono 10 makes them darker. The default style is Libre Baskerville Regular at 27 px with 36 px line spacing, 34 px margins and Auto ink.
+
+The reader saves one style for all books. Each book keeps its own chapter and text offset. When a change moves the page boundaries, the reader displays the page containing the saved passage. The page number and first line may change. Turning a page sets the next reading position. Unapplied changes are discarded on cancel or sleep.
 
 The [font converter and licenses](components/layout_module/fonts/) accompany the generated bitmap tables. Normal builds require no font tooling. To regenerate from the [Google Fonts repository](https://github.com/google/fonts), run `sh components/layout_module/fonts/generate.sh` with FreeType, pkg-config, curl and shasum installed. The script verifies the downloaded files against the recorded hashes. The added tables cover printable ASCII and selected punctuation and symbols. Missing glyphs appear as question marks.
 
@@ -141,6 +143,6 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 ## Current limits
 
-This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations, font settings, a chapter menu and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
+This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations, a chapter menu and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
 
 Physical controls, panel timing, Wi-Fi transfers, SD communication, ROM decompression and power behavior still need on-device verification.

@@ -36,9 +36,11 @@
 - [x] Prototype Fast differential refresh for black-and-white library and settings changes.
 - [x] Add independent Full, Reduced flash and Fast page turns, a saved cleanup interval and a four-second manual redraw while reading.
 - [ ] Compare page contrast, text edges, latency and ghosting across all three modes on the panel. Check the eleventh turn, wake mid-count and manual redraw.
-- [x] Add a preview-only Typography screen with six fonts, three sizes, weight, line spacing, margins and ink thresholds.
+- [x] Add a Typography preview with six fonts, three sizes, weight, line spacing, margins and ink thresholds.
 - [ ] Compare the same paragraph on the panel in Mono 8 and grayscale. Choose reading defaults after checking thin strokes, punctuation and long lines.
-- [ ] Add font size, font family, line spacing, page margins and screen orientation. Preserve the reading location when repaginating.
+- [x] Apply and save typography across books. Keep each book’s text offset through repagination and rebuild nearby cached pages.
+- [ ] Verify on the panel that changing size mid-chapter, sleeping and switching books preserve the current passage.
+- [ ] Add screen orientation while preserving reading location.
 - [ ] Add reading progress display options and battery voltage information.
 
 ## 6. Low-priority investigations
