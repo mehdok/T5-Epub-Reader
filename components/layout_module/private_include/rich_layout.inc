@@ -1,4 +1,4 @@
-// Included by layout_module.c to share its packed pixel, glyph and footer primitives.
+// Included by layout_module.c to share its packed pixel, glyph and header primitives.
 static unsigned run_at(const rich_document_t *doc, unsigned offset)
 {
     unsigned lo = 0, hi = doc->count;
@@ -176,7 +176,7 @@ static unsigned table_row(canvas_t p, const rich_document_t *doc, const char *te
         if (lines[c] > tallest) tallest = lines[c];
     }
     int height = tallest*body.step+10;
-    if (*top+height > p.height-64) return 0;
+    if (*top+height > p.height-BODY_BOTTOM_MARGIN) return 0;
     if (p.pixels) {
         for (unsigned c = 0; c < columns; ++c) {
             int x = body.margin+w*c;
@@ -189,15 +189,15 @@ static unsigned table_row(canvas_t p, const rich_document_t *doc, const char *te
     return after;
 }
 
-size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, const char *footer,
+size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, const char *header,
                             const reading_style_t choice, const rich_document_t *doc, rich_image_fn image,
                             reading_orientation_t orientation)
 {
     canvas_t p = canvas(pixels, orientation);
-    if (!doc || !doc->count) return plain_page(p,text,offset,footer,choice);
+    if (!doc || !doc->count) return plain_page(p,text,offset,header,choice);
     if (p.pixels) memset(p.pixels,255,LAYOUT_PAGE_BYTES);
     body_t body = body_style(choice);
-    int top = 22;
+    int top = BODY_TOP;
     unsigned pos = offset;
     while (pos < doc->length) {
         unsigned r = run_at(doc,pos);
@@ -228,7 +228,7 @@ size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, co
                 continue;
             }
             int block = (s.flags & RT_RULE) ? 24 : h ? (int)h+14 : 48;
-            if (top+block > p.height-66 && pos > offset) break;
+            if (top+block > p.height-BODY_BOTTOM_MARGIN-2 && pos > offset) break;
             if (p.pixels) {
                 if (s.flags & RT_RULE) canvas_ink(p,left,top+10,width,2);
                 else {
@@ -254,8 +254,8 @@ size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, co
         if (first && pos && (doc->runs[run_at(doc,pos-1)].style.flags & RT_PRE) &&
             !(s.flags & RT_PRE)) top += 10;
         int step = (s.flags & RT_PRE) ? 30 : s.heading ? 44 : body.step;
-        if (top+step > p.height-64 && pos > offset) break;
-        if (first && s.heading && pos > offset && top+2*step+13 > p.height-64) break;
+        if (top+step > p.height-BODY_BOTTOM_MARGIN && pos > offset) break;
+        if (first && s.heading && pos > offset && top+2*step+13 > p.height-BODY_BOTTOM_MARGIN) break;
         unsigned stop = rich_line((canvas_t){0},doc,text,start,doc->length,left,0,width,choice);
         if (p.pixels) {
             int baseline = top + (s.heading ? 32 : (s.flags & RT_PRE) ? 23 : body.size);
@@ -273,7 +273,7 @@ size_t layout_document_page(uint8_t *pixels, const char *text, size_t offset, co
         }
     }
     if (p.pixels) {
-        page_footer(p,footer);
+        page_header(p,header);
         apply_ink(p.pixels,choice[TYPE_INK]);
     }
     return pos;
@@ -286,6 +286,8 @@ void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, uns
     memset(p.pixels,255,LAYOUT_PAGE_BYTES);
     unsigned width, height;
     fit_figure(image.width,image.height,p.width-26,p.height-98,&width,&height);
+    int left = (p.width-width)/2;
+    int top = (p.height+58-height)/2;
     if (tiles > 1) {
         unsigned col = tile%2, row = tile/2;
         unsigned x0 = image.width*col/2, y0 = image.height*row/2;
@@ -293,9 +295,9 @@ void layout_figure_view(uint8_t *pixels, rich_bitmap_t image, unsigned tile, uns
             for (unsigned x = 0; x < width; ++x) {
                 unsigned sy = y0+y*image.height/(2*height);
                 unsigned sx = x0+x*image.width/(2*width);
-                canvas_gray(p,(p.width-width)/2+x,(p.height-58-height)/2+y,(image.pixels[sy*image.width+sx]+8)/17);
+                canvas_gray(p,left+x,top+y,(image.pixels[sy*image.width+sx]+8)/17);
             }
-    } else paint_bitmap(p,image,(p.width-width)/2,(p.height-58-height)/2,width,height,false);
+    } else paint_bitmap(p,image,left,top,width,height,false);
     const char *labels[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
-    page_footer(p,tiles == 1 ? "Fit    Press to zoom" : labels[tile%4]);
+    page_header(p,tiles == 1 ? "Fit    Press to zoom" : labels[tile%4]);
 }

@@ -50,14 +50,14 @@ static void walk(const char *dir)
         for (unsigned pos=0; pos<doc.length; ++n) {
             unsigned next = layout_document_page(NULL,text,pos,NULL,defaults,&doc,image,orientation);
             assert(next > pos && next <= doc.length && n < 8192);
-            char footer[48];
-            snprintf(footer,sizeof(footer),"Chapter %u    Page %u",chapter+1,n+1);
-            assert(layout_document_page(page,text,pos,footer,defaults,&doc,image,orientation) == next);
+            char header[48];
+            snprintf(header,sizeof(header),"Chapter %u    Page %u",chapter+1,n+1);
+            assert(layout_document_page(page,text,pos,header,defaults,&doc,image,orientation) == next);
             if (dir && chapter<12 && n<32) export_page(dir,chapter,n);
             if (!n || !dir) {
                 reading_style_t binary = READING_DEFAULTS;
                 binary[TYPE_INK] = 2;
-                assert(layout_document_page(other,text,pos,footer,binary,&doc,image,orientation)==next);
+                assert(layout_document_page(other,text,pos,header,binary,&doc,image,orientation)==next);
                 for (unsigned i=0; i<sizeof(other); ++i)
                     assert(other[i]==0 || other[i]==15 || other[i]==240 || other[i]==255);
             }

@@ -12,7 +12,12 @@
 enum {
     MARGIN = 34,
     TEXT_WIDTH = LAYOUT_NATIVE_HEIGHT - 2 * MARGIN,
-    FIRST_BASELINE = 52,
+    HEADER_RULE = 49,
+    HEADER_BASELINE = 35,
+    BATTERY_TOP = 14,
+    BODY_TOP = 70,
+    BODY_BOTTOM_MARGIN = 16,
+    FIRST_BASELINE = BODY_TOP + 30,
     PARAGRAPH_GAP = 9,
     FALLBACK_GLYPH_INDEX = '?' - ' ',
 };
@@ -370,41 +375,41 @@ static void apply_ink(uint8_t *pixels, unsigned ink_choice)
     }
 }
 
-size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *footer)
+size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *header)
 {
     static const reading_style_t defaults = READING_DEFAULTS;
-    return layout_reading_page(pixels, text, offset, footer, defaults);
+    return layout_reading_page(pixels, text, offset, header, defaults);
 }
 
-static void page_footer(canvas_t c, const char *footer)
+static void page_header(canvas_t c, const char *header)
 {
-    if (c.pixels != NULL && footer != NULL && *footer != '\0') {
+    if (c.pixels != NULL && header != NULL && *header != '\0') {
         for (int x = MARGIN; x < c.width - MARGIN; ++x) {
-            canvas_gray(c, x, c.height - 51, 8);
+            canvas_gray(c, x, HEADER_RULE, 8);
         }
         int battery_x = c.width - MARGIN - 44;
-        line_t line = measure_line(footer, battery_x - 10 - MARGIN);
+        line_t line = measure_line(header, battery_x - 10 - MARGIN);
         int x = (c.width - line.width) / 2;
         if (x + line.width > battery_x - 10) x = battery_x - 10 - line.width;
-        canvas_draw_line(c, line, x, c.height - 19);
+        canvas_draw_line(c, line, x, HEADER_BASELINE);
     }
 }
 
 static size_t plain_page(canvas_t c, const char *text, size_t offset,
-                           const char *footer, const reading_style_t style)
+                           const char *header, const reading_style_t style)
 {
     if (c.pixels) memset(c.pixels, 0xff, LAYOUT_PAGE_BYTES);
-    const char *cursor = body_text(c, text + offset, body_style(style), FIRST_BASELINE, c.height - 79);
+    const char *cursor = body_text(c, text + offset, body_style(style), FIRST_BASELINE, c.height - BODY_BOTTOM_MARGIN - 15);
 
-    page_footer(c,footer);
+    page_header(c,header);
     if (c.pixels) apply_ink(c.pixels, style[TYPE_INK]);
     return (size_t)(cursor - text);
 }
 
 size_t layout_reading_page(uint8_t *pixels, const char *text, size_t offset,
-                           const char *footer, const reading_style_t style)
+                           const char *header, const reading_style_t style)
 {
-    return plain_page(canvas(pixels, PORTRAIT), text, offset, footer, style);
+    return plain_page(canvas(pixels, PORTRAIT), text, offset, header, style);
 }
 
 static void battery_at(canvas_t c, int mv, int top)
@@ -425,7 +430,7 @@ static void battery_at(canvas_t c, int mv, int top)
 void layout_book_battery(uint8_t *pixels, int mv, reading_orientation_t orientation)
 {
     canvas_t c = canvas(pixels, orientation);
-    battery_at(c, mv, c.height - 40);
+    battery_at(c, mv, BATTERY_TOP);
 }
 
 void layout_battery(uint8_t *pixels, int mv) { layout_book_battery(pixels, mv, PORTRAIT); }

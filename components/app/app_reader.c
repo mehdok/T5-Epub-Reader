@@ -50,9 +50,9 @@ static rich_bitmap_t image_for(rich_resource_t *item, bool paint)
     return (rich_bitmap_t){paint ? raster : NULL,item->width,item->height};
 }
 
-static size_t render(uint8_t *pixels, size_t start, const char *footer)
+static size_t render(uint8_t *pixels, size_t start, const char *header)
 {
-    return layout_document_page(pixels,text,start,footer,style,&active,image_for,orientation);
+    return layout_document_page(pixels,text,start,header,style,&active,image_for,orientation);
 }
 
 static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
@@ -187,9 +187,9 @@ esp_err_t app_reader_turn(int direction)
 void app_reader_render(uint8_t *pixels, int relative)
 {
     unsigned target = page + relative;
-    char footer[48];
-    snprintf(footer, sizeof(footer), "Chapter %u    Page %u", chapter + 1, target + 1);
-    render(pixels, starts[target], footer);
+    char header[48];
+    snprintf(header, sizeof(header), "Chapter %u    Page %u", chapter + 1, target + 1);
+    render(pixels, starts[target], header);
 }
 
 // Borrow the current chapter without advancing pagination or marking progress.

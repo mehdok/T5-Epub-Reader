@@ -18,11 +18,11 @@ enum {
  * When non-NULL, pixels points to LAYOUT_PAGE_BYTES bytes and is cleared
  * to white before drawing. The portrait page is rotated clockwise into
  * native row order, with even native x in the low nibble. A NULL pixels
- * pointer measures the same page. footer is an optional UTF-8 single line.
+ * pointer measures the same page. header is an optional UTF-8 single line.
  */
-size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *footer);
+size_t layout_page(uint8_t *pixels, const char *text, size_t offset, const char *header);
 
-// Set the footer icon on a rendered page. Zero clears the reserved area.
+// Set the header icon on a rendered page. Zero clears the reserved area.
 void layout_battery(uint8_t *pixels, int millivolts);
 
 // Threshold each 4-bit pixel independently for direct menu updates.

@@ -44,7 +44,7 @@ Always start on Continue. One step down reaches Contents. One step up wraps to L
 
 ## Reading orientation
 
-Book pages use 540 × 960 pixels in portrait and 960 × 540 in landscape. Switching between these sizes recalculates page breaks around the saved chapter offset. Switching between landscape directions keeps the page breaks. Both changes rebuild the visible page and its neighbors. The footer and battery follow the text.
+Book pages use 540 × 960 pixels in portrait and 960 × 540 in landscape. Switching between these sizes recalculates page breaks around the saved chapter offset. Switching between landscape directions keeps the page breaks. Both changes rebuild the visible page and its neighbors. The chapter and page sit above the text with the battery at the top right. In the image viewer the same header shows the zoom state.
 
 The first page after a rotation gets a full refresh. Later turns follow the page refresh preference. Wake can reuse the panel only if the saved view, orientation and page checksum match.
 
@@ -85,4 +85,4 @@ The first page after a rotation gets a full refresh. Later turns follow the page
 
 **Design decisions**
 
-A centre tap opens the menu, selecting the current section resumes it, and seven entries fit each group. Bookmarks, arbitrary page jumps, a book-wide progress bar and a redesigned reading footer remain separate proposals.
+A centre tap opens the menu, selecting the current section resumes it, and seven entries fit each group. Bookmarks, arbitrary page jumps and a book-wide progress bar remain separate proposals.

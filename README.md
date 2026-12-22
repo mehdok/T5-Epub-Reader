@@ -6,7 +6,7 @@ All project firmware sources are C. The web page uses HTML, CSS and JavaScript r
 
 ## Battery indicator
 
-The library header and reading footer show a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
+The library and reading headers show a four-bar estimate for a single 3.7 V LiPo. The reader samples GPIO14 before each panel refresh and logs the voltage in millivolts. It leaves the icon unchanged when reusing the screen after sleep. No extra wiring or periodic wakeup is needed on the [T5 S3 V2.3](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47/blob/esp32s3/schematic/T5-ePaper-S3-V2.3.pdf).
 
 Bars appear at 3.55, 3.70, 3.82 and 4.15 V. Four bars indicate near-full voltage. Charging may still be in progress. An empty outline means low voltage. The icon is hidden if the reading fails or is outside 2.00–4.35 V. USB power can inflate the estimate or give a reading with no battery attached. Use the board LEDs for charging status.
 
@@ -91,7 +91,7 @@ Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu
 
 Headings, emphasis, nested bullet and numbered lists, quotations, horizontal rules, captions and code render automatically. Code uses 20 px IBM Plex Mono. The reader keeps the original whitespace in memory and compresses deep leading indentation on screen. Long lines wrap. Short table rows can show up to four cells side by side. Wider or taller rows use stacked cells.
 
-JPEG and PNG figures appear between lines of text. Grayscale ink preserves shading and monochrome ink uses dithering. The first visit can take longer while the reader decodes and caches artwork. No re-upload or cache reset is needed. A book's printed chapter numbers may differ from the footer, which counts linear EPUB documents including front matter.
+JPEG and PNG figures appear between lines of text. Grayscale ink preserves shading and monochrome ink uses dithering. The first visit can take longer while the reader decodes and caches artwork. No re-upload or cache reset is needed. The top bar shows the chapter and the page within it. Chapters count linear EPUB documents including front matter, so they can differ from printed chapter numbers. The reader calculates page breaks as needed. A book-wide total would require paginating every chapter for each layout.
 
 1. Tap the wheel centre on a page, move down three times and select **Images and links**.
 2. Select an image for a full-page grayscale view. Press to toggle between fit and 2× zoom. Move the wheel to cycle through top left, top right, bottom left and bottom right. Hold for one second to go back. Viewing a diagram leaves the reading position unchanged.
@@ -171,7 +171,7 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 ### On-device resume checks
 
-1. Read several pages in book A, switch to B, then reopen A. Check both page footers.
+1. Read several pages in book A, switch to B, then reopen A. Check both page headers.
 2. Restart from a reading page. Verify the library does not flash first. Restart from the library and check the highlighted book.
 3. Set Idle sleep to 10 seconds. Check that the port stays visible for 20 seconds on USB. Unplug USB with a battery attached and wait 12 seconds. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
 4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.

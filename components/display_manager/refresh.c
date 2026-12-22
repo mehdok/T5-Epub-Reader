@@ -60,8 +60,8 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
     int mv = reuse ? record->mv : battery_module_read_mv();
     bool book = view == DISPLAY_BOOK;
     unsigned *count = book ? &record->page_count : &record->count;
-    bool footer = book || view == DISPLAY_PAGE;
-    if (footer) layout_book_battery(page, mv, options.orientation);
+    bool page_overlay = book || view == DISPLAY_PAGE;
+    if (page_overlay) layout_book_battery(page, mv, options.orientation);
     else layout_library_battery(page, mv);
     bool regional = view != DISPLAY_PAGE && view == record->view;
     state->action = reuse ? REFRESH_SKIP :
@@ -99,7 +99,7 @@ esp_err_t refresh_present(refresh_state_t *state, refresh_record_t *record,
         record->orientation = options.orientation;
         record->valid = true;
     }
-    if (footer) layout_book_battery(page, 0, options.orientation);
+    if (page_overlay) layout_book_battery(page, 0, options.orientation);
     else layout_library_battery(page, 0);
     return err;
 }

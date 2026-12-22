@@ -116,10 +116,10 @@ static esp_err_t present_menu(display_view_t view, int64_t start, display_option
     return display_manager_wait();
 }
 
-static void message(const char *text, const char *footer, int64_t start)
+static void message(const char *text, const char *header, int64_t start)
 {
     memset(cached, 0, sizeof(cached));
-    layout_page(display_manager_slot(0), text, 0, footer);
+    layout_page(display_manager_slot(0), text, 0, header);
     display_manager_submit(0, start);
     ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
 }

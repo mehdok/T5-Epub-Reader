@@ -20,9 +20,9 @@ static void test_packed_portrait(void)
     }
 
     assert(layout_page(page, "A portrait page", 0, "1 / 2") == 15);
-    // The logical footer rule at y = 909 maps to the low nibble at native x = 50.
+    // The logical header rule at y = 49 maps to the low nibble at native x = 910.
     for (int x = 34; x < LAYOUT_NATIVE_HEIGHT - 34; ++x) {
-        size_t index = x * (LAYOUT_NATIVE_WIDTH / 2) + 25;
+        size_t index = x * (LAYOUT_NATIVE_WIDTH / 2) + 455;
         assert(page[index] == 0xf8);
     }
 
@@ -111,10 +111,10 @@ static void test_battery(void)
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         layout_battery(page, cases[i].mv);
         for (int bar = 0; bar < 4; ++bar) {
-            size_t index = (462 + 5 + bar * 8) * (LAYOUT_NATIVE_WIDTH / 2) + 14;
+            size_t index = (462 + 5 + bar * 8) * (LAYOUT_NATIVE_WIDTH / 2) + 467;
             assert(page[index] == (bar < cases[i].bars ? 0x00 : 0xff));
         }
-        assert(page[462 * (LAYOUT_NATIVE_WIDTH / 2) + 14] == 0);
+        assert(page[462 * (LAYOUT_NATIVE_WIDTH / 2) + 467] == 0);
     }
     layout_battery(page, 0);
     assert(memcmp(page, other_page, sizeof(other_page)) == 0);
