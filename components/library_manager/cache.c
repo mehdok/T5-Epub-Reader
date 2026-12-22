@@ -1,4 +1,7 @@
 #include "cache.h"
+#include "epub_rich.h"
+#include "esp_heap_caps.h"
+#include <stdlib.h>
 #include "esp_rom_crc.h"
 #include <errno.h>
 #include <inttypes.h>
@@ -246,4 +249,78 @@ esp_err_t library_contents_load(const char *path, epub_contents_t *out)
     if (err == ESP_OK && (f = begin(CACHE_DIR "/toc")))
         finish(f, file, asset_header(f, &id, "TOC\1", true) && toc_data(f, out, true));
     return err;
+}
+
+// FIG1 stores the book identity, archive member, dimensions and grayscale samples.
+// Keep the full member path in the header to disambiguate CRC filename collisions.
+uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint)
+{
+    if (!item || !item->image || !book || strlen(book) >= BOOK_PATH_SIZE ||
+        !item->path || strlen(item->path) >= 512) return NULL;
+    if (item->measured && (!paint || !item->width)) return NULL;
+    book_id_t id = {0};
+    strcpy(id.path, book);
+    bool cacheable = cache_identity(&id);
+    uint8_t header[520] = {0};
+    strcpy((char *)header, item->path);
+    char file[CACHE_PATH];
+    if (cacheable) {
+        uint8_t encoded[ID_BYTES];
+        encode_id(encoded, &id);
+        uint32_t key = crc(crc(0,encoded,sizeof(encoded)), header,512);
+        snprintf(file,sizeof(file),CACHE_DIR "/figures/%08" PRIx32 ".bin",key);
+        FILE *f = fopen(file,"rb");
+        if (f) {
+            bool valid = asset_header(f,&id,"FIG\1",false) && read_block(f,header,sizeof(header)) &&
+                         !header[511] && !strcmp((char *)header,item->path);
+            unsigned w = get32(header+512), h = get32(header+516);
+            if (valid && w && h && w <= FIGURE_WIDTH && h <= FIGURE_HEIGHT &&
+                (!item->measured || (item->width == w && item->height == h))) {
+                item->width = w;
+                item->height = h;
+                item->measured = true;
+                if (!paint) { fclose(f); return NULL; }
+                uint8_t *pixels = heap_caps_malloc(w*h,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (pixels && read_block(f,pixels,w*h) && fgetc(f) == EOF && !ferror(f)) {
+                    fclose(f);
+                    return pixels;
+                }
+                free(pixels);
+            }
+            fclose(f);
+            memset(header,0,sizeof(header));
+            strcpy((char *)header,item->path);
+        }
+    }
+    char *data = NULL;
+    size_t bytes = 0;
+    int w, h, channels;
+    if (epub_resource_read(book,item->path,&data,&bytes) != ESP_OK ||
+        !figure_info(data,bytes,&w,&h,&channels)) {
+        free(data);
+        item->measured = true;
+        return NULL;
+    }
+    int width = w, height = h;
+    if (width > FIGURE_WIDTH) { height = (h*FIGURE_WIDTH+w-1)/w; width = FIGURE_WIDTH; }
+    if (height > FIGURE_HEIGHT) { width = (w*FIGURE_HEIGHT+h-1)/h; height = FIGURE_HEIGHT; }
+    if (item->measured && (item->width != width || item->height != height)) {
+        free(data);
+        return NULL;
+    }
+    item->width = width;
+    item->height = height;
+    item->measured = true;
+    uint8_t *pixels = paint ? figure_decode(data,bytes,w,h,channels,width,height) : NULL;
+    free(data);
+    if (pixels && cacheable) {
+        FILE *f = begin(CACHE_DIR "/figures");
+        if (f) {
+            put32(header+512,width);
+            put32(header+516,height);
+            finish(f,file,asset_header(f,&id,"FIG\1",true) && write_block(f,header,sizeof(header)) &&
+                   write_block(f,pixels,width*height));
+        }
+    }
+    return pixels;
 }

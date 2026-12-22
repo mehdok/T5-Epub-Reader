@@ -126,6 +126,11 @@ int main(int argc, char **argv)
     assert(library_contents_load(path,&toc)==ESP_OK && toc.count==1 && toc.entries[0].nested==false);
     assert(!strcmp(toc.entries[0].fragment,"start"));
     assert(library_flush()==ESP_OK);
+    rich_resource_t diagram = {.path="cover.png", .image=true};
+    assert(!library_figure(path,&diagram,false) && diagram.width == 2 && diagram.height == 3);
+    uint8_t *raster = library_figure(path,&diagram,true);
+    assert(raster && raster[0] == 0 && raster[2] == 128 && raster[5] == 255);
+    free(raster);
     // Preserve identity but hide the source bytes. A successful lookup proves a cache hit.
     struct stat saved;
     assert(!stat(path,&saved));
@@ -137,9 +142,16 @@ int main(int argc, char **argv)
     assert(library_rescan()==ESP_OK);
     assert(library_get_book(0,&book) && !strcmp(book.title,"Wind & Sea"));
     assert(library_get_cover(0,&second) && !memcmp(&cover,&second,sizeof(cover)));
+    raster = library_figure(path,&diagram,true);
+    assert(raster && raster[2] == 128);
+    free(raster);
     memset(&toc,0,sizeof(toc));
     assert(library_contents_load(path,&toc)==ESP_OK && toc.count==1 && toc.entries[0].offset==UINT32_MAX);
     assert(!unlink(path) && !link("one.epub",path));
+    damage(CACHE_DIR "/figures");
+    raster = library_figure(path,&diagram,true);
+    assert(raster && raster[2] == 128);
+    free(raster);
     damage(CACHE_DIR "/covers");
     damage(CACHE_DIR "/toc");
     f=fopen(CACHE_DIR "/library.idx","wb");

@@ -9,7 +9,7 @@
 typedef struct {
     tinfl_decompressor decoder;
     uint8_t window[32768];
-    uint32_t sum[COVER_WIDTH], count[COVER_WIDTH];
+    uint32_t sum[FIGURE_WIDTH], count[FIGURE_WIDTH];
     uint8_t rows[];
 } png_work_t;
 
@@ -41,9 +41,9 @@ static void unfilter(uint8_t *row, const uint8_t *prev, int size, int channels, 
 
 // Input is an owned, disposable EPUB resource. Compact consecutive IDAT
 // chunks in place so the inflater can consume the whole zlib stream.
-bool cover_png(uint8_t *data, size_t length, int w, int h, cover_bitmap_t *out)
+bool png_downsample(uint8_t *data, size_t length, int w, int h, int width, int height, uint8_t *pixels)
 {
-    if (w < COVER_WIDTH || h < COVER_HEIGHT || length < 33 || be32(data+8) != 13 || memcmp(data+12, "IHDR", 4) ||
+    if (width <= 0 || height <= 0 || width > FIGURE_WIDTH || w < width || h < height || length < 33 || be32(data+8) != 13 || memcmp(data+12, "IHDR", 4) ||
         data[24] != 8 || (data[25] != 2 && data[25] != 6) ||
         data[26] || data[27] || data[28]) return false;
     int channels = data[25] == 2 ? 3 : 4;
@@ -64,15 +64,11 @@ bool cover_png(uint8_t *data, size_t length, int w, int h, cover_bitmap_t *out)
         pos += n+12;
     }
     if (!end || !bytes) return false;
-    int width = COVER_WIDTH, height = COVER_HEIGHT;
-    if (w*height > h*width) height = (h*width + w-1)/w;
-    else width = (w*height + h-1)/h;
     int stride = w*channels+1;
     size_t size = sizeof(png_work_t) + 2*stride;
     png_work_t *work = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!work) return false;
     memset(work, 0, size);
-    memset(out->pixels, 0xff, COVER_BYTES);
     tinfl_init(&work->decoder);
     int y = 0, filled = 0;
     bool ok = false;
@@ -107,11 +103,8 @@ bool cover_png(uint8_t *data, size_t length, int w, int h, cover_bitmap_t *out)
             ++y;
             // Keep just one output row of accumulators, even for grid covers.
             if (y*height/h != dest_y) {
-                unsigned base = ((COVER_HEIGHT-height)/2 + dest_y)*COVER_WIDTH + (COVER_WIDTH-width)/2;
                 for (int col = 0; col < width; ++col) {
-                    unsigned gray = (work->sum[col]/work->count[col]+8)/17;
-                    unsigned pos = base+col, shift = pos%2 ? 0 : 4;
-                    out->pixels[pos/2] = (out->pixels[pos/2] & ~(15u << shift)) | (gray << shift);
+                    pixels[dest_y*width+col] = work->sum[col]/work->count[col];
                     work->sum[col] = work->count[col] = 0;
                 }
             }

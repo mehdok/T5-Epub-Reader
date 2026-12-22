@@ -2,6 +2,7 @@
 #include "storage_module.h"
 #include "epub_module.h"
 #include "cover_bitmap.h"
+#include "rich_text.h"
 #include "library_preferences.h"
 
 typedef struct {
@@ -28,3 +29,6 @@ void library_sort(library_order_t order);
 int library_search(const char *query, unsigned start);
 esp_err_t library_flush(void);
 esp_err_t library_contents_load(const char *path, epub_contents_t *out);
+
+// The caller frees the returned grayscale raster. Measurement may read only the header.
+uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint);
