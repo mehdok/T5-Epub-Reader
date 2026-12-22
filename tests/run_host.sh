@@ -32,3 +32,6 @@ compile -Itests/host -Icomponents/display_manager -Icomponents/display_manager/i
     -Icomponents/epd_driver/include -Icomponents/epd_driver/private_include \
     tests/host/refresh_test.c components/display_manager/refresh.c -lz -o "$tmp/refresh"
 "$tmp/refresh"
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Icomponents/coordinator/private_include tests/host/idle_sleep_test.c -o "$tmp/idle_sleep"
+"$tmp/idle_sleep"

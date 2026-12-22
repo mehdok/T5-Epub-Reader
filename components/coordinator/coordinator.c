@@ -1,5 +1,7 @@
 #include "coordinator.h"
 #include "coordinator_events.h"
+#include "idle_sleep.h"
+#include "driver/usb_serial_jtag.h"
 #include "app_reader.h"
 #include "display_manager.h"
 #include "input.h"
@@ -194,7 +196,7 @@ static void close_settings(int64_t start)
     else show_library(start);
 }
 
-static void sleep_when_idle(void)
+static void enter_sleep(bool manual)
 {
     if (sharing || uxQueueMessagesWaiting(events)) return;
     if (!checkpoint()) {
@@ -209,6 +211,8 @@ static void sleep_when_idle(void)
     }
     if (menu) close_settings(esp_timer_get_time());
     if (!checkpoint() || uxQueueMessagesWaiting(events)) return;
+    // A host can attach during the checkpoint or settings redraw.
+    if (!manual && usb_serial_jtag_is_connected()) return;
     err = storage_unmount();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
@@ -226,7 +230,7 @@ static void handle_settings(app_event_t e)
         close_settings(e.accepted_us);
         return;
     } else if (option == OPT_SLEEP) {
-        sleep_when_idle();
+        enter_sleep(true);
         return;
     } else {
         if (option == OPT_RESUME) session.resume_on_boot = !session.resume_on_boot;
@@ -330,13 +334,29 @@ static void run(void *arg)
 #endif
     scan(esp_timer_get_time(), true);
     ESP_ERROR_CHECK(input_init(post_key));
+    idle_timer_t idle = {0};
     while (true) {
+        idle_mode_t previous = idle.mode;
+        idle_mode_t mode = idle_update(&idle, esp_timer_get_time(), session.sleep_seconds,
+                                       sharing, usb_serial_jtag_is_connected());
+        if (mode == IDLE_USB && previous != mode)
+            ESP_LOGI(TAG, "USB host connected, automatic sleep paused");
+        if (mode == IDLE_COUNTDOWN && previous != mode)
+            ESP_LOGI(TAG, "Idle sleep in %u seconds", (unsigned)session.sleep_seconds);
+        if (mode == IDLE_DUE) {
+            enter_sleep(false);
+            // Failed or cancelled sleep gets another full idle interval.
+            idle.mode = IDLE_DISABLED;
+            continue;
+        }
+        // USB connection changes do not post button events. Check twice a
+        // second while automatic sleep is enabled. Input still wakes us immediately.
+        TickType_t wait = mode == IDLE_DISABLED ? portMAX_DELAY : pdMS_TO_TICKS(500);
         app_event_t event;
-        TickType_t wait = sharing || !session.sleep_seconds ? portMAX_DELAY :
-                          pdMS_TO_TICKS(session.sleep_seconds * 1000U);
-        if (wait != portMAX_DELAY) ESP_LOGI(TAG, "Idle sleep in %u seconds", (unsigned)session.sleep_seconds);
-        if (xQueueReceive(events, &event, wait)) handle(event);
-        else sleep_when_idle();
+        if (xQueueReceive(events, &event, wait)) {
+            handle(event);
+            if (idle.mode == IDLE_COUNTDOWN) idle.mode = IDLE_DISABLED;
+        }
     }
 }
 

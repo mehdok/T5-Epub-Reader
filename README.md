@@ -66,9 +66,11 @@ Hold **IO21 or the wheel centre for 6 seconds** in a book or the library and rel
 | Setting | Default | Behaviour |
 |---|---|---|
 | Resume on boot | On | Restore the last reading page after a restart. Off opens the library with the last book selected. Opening a book still restores its own page. |
-| Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode stays awake. |
+| Idle sleep | 10 seconds | Cycle through 10, 30, 60, 120, 300, 600 seconds and Off. The timer starts after the last action finishes. Wi-Fi mode and an active USB host pause automatic sleep. |
 | Sleep now | | Return to the underlying reading page or library and enter deep sleep immediately. |
 | Done | | Return without sleeping. |
+
+With a USB data connection to an awake computer, the reader stays available for flashing even when the serial monitor is closed. Disconnecting starts a fresh idle interval within half a second. A power-only charger or a suspended USB host can allow sleep. **Sleep now** still works while connected. If the reader is already asleep, wake it with Up or IO21 to restore USB.
 
 The screen stays visible in deep sleep. **Move the wheel up or tap IO21 to wake**. The first action wakes the reader without turning a page. Allow time to reopen the book before the next press. The reader resumes the previous page after a button wake even if Resume on boot is off. A checksum retained in RTC memory lets the firmware skip the first physical refresh when the restored pixels match. A full power cycle redraws the saved view. Settings, error messages and Wi-Fi credentials are temporary screens.
 
@@ -100,7 +102,7 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 1. Read several pages in book A, switch to B, then reopen A. Check both page footers.
 2. Restart from a reading page. Verify the library does not flash first. Restart from the library and check the highlighted book.
-3. Set Idle sleep to 10 seconds. Wait for the serial sleep message. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
+3. Set Idle sleep to 10 seconds. Check that the port stays visible for 20 seconds on USB. Unplug USB with a battery attached and wait 12 seconds. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
 4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.
 5. Keep Wi-Fi mode open beyond the timeout and verify the upload page still works. Measure battery current in sleep on the physical board.
 
