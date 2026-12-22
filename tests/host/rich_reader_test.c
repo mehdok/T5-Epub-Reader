@@ -120,5 +120,8 @@ int main(int argc, char **argv)
 {
     path = argc > 1 ? argv[1] : "technical.epub";
     walk(argc > 2 ? argv[2] : NULL);
-    if (argc == 1) navigation();
+    if (argc == 1) {
+        assert(images == 2 && !failures);
+        navigation();
+    }
 }

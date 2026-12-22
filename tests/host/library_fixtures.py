@@ -56,5 +56,6 @@ with zipfile.ZipFile("technical.epub", "w", zipfile.ZIP_DEFLATED) as z:
         <h1>Test heading</h1><ol><li>One</li><li>Two</li></ol><hr/>
         <pre>  a\n\n    b\n\tc</pre><p>legacy passage</p>"""
         + "<p>Example with <strong>bold</strong> and <em>italic</em> words.</p>" * 32
+        + '<table><tr><th>Pin</th><th>Signal</th></tr><tr><td>12</td><td>Clock</td></tr></table>'
         + '<img src="missing.png" alt="Image description"/></body></html>')
     z.writestr("b.xhtml", '<html><body><p>Before</p><p id="go">Destination</p></body></html>')

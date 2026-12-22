@@ -272,6 +272,10 @@ void rich_element(rich_builder_t *b, const epub_xml_event_t *e, unsigned offset)
         }
     }
     bool image = epub_xml_name(name,"img");
+    if (image) {
+        s->flags |= RT_IMAGE;
+        s->resource = 0;
+    }
     if (image || epub_xml_name(name,"a")) {
         unsigned id = resource(b,epub_xml_attr(e,image ? "src" : "href"),image);
         if (id) {

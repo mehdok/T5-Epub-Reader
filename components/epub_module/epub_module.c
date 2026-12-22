@@ -263,6 +263,7 @@ typedef struct {
     unsigned body_depth;
     unsigned skip_depth;
     rich_builder_t *rich;
+    bool first_cell;
     char separator;
     bool valid_root;
     bool found_body;
@@ -395,9 +396,12 @@ static esp_err_t collect_text(const epub_xml_event_t *event, void *context)
                 text_separator(chapter, '\n');
                 return err;
             }
+            if (epub_xml_name(event->name,"tr")) chapter->first_cell = true;
             if (epub_xml_name(event->name,"td") || epub_xml_name(event->name,"th")) {
                 text_separator(chapter, '\n');
-                return append_text(chapter, (epub_span_t){"\x1c",1}, false);
+                const char *marker = chapter->first_cell ? "\x1b" : "\x1c";
+                chapter->first_cell = false;
+                return append_text(chapter, (epub_span_t){marker,1}, false);
             }
             if (rich_pre(chapter->rich) && epub_xml_name(event->name,"br"))
                 return append_text(chapter,(epub_span_t){"\n",1},false);

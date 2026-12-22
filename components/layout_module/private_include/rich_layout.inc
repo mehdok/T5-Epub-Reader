@@ -143,6 +143,52 @@ static void rich_marker(uint8_t *p, rich_style_t s, int x, int baseline)
     }
 }
 
+// Lay out short, single-paragraph cells together. Tall or complex rows fall
+// back to sequential cells, so an individual cell may still span pages.
+static unsigned table_row(uint8_t *p, const rich_document_t *doc, const char *text, unsigned pos,
+                          const reading_style_t choice, body_t body, int *top)
+{
+    enum { COLUMNS = 4, LINES = 8 };
+    unsigned start[COLUMNS][LINES], stop[COLUMNS][LINES], end[COLUMNS], lines[COLUMNS] = {0};
+    unsigned after = pos, columns = 0, tallest = 1;
+    do {
+        if (columns == COLUMNS) return pos;
+        unsigned begin = ++after;
+        while (after < doc->length && text[after] != '\n') ++after;
+        if (after == begin) return pos;
+        start[columns][0] = begin;
+        end[columns++] = after;
+        if (after < doc->length) ++after;
+    } while (after < doc->length && text[after] == '\x1c');
+    if (columns < 2) return pos;
+    int total = LAYOUT_NATIVE_HEIGHT-2*body.margin;
+    int w = total/(int)columns;
+    for (unsigned c = 0; c < columns; ++c) {
+        unsigned cursor = start[c][0];
+        while (cursor < end[c]) {
+            if (lines[c] == LINES) return pos;
+            unsigned n = lines[c]++;
+            start[c][n] = cursor;
+            cursor = rich_line(NULL,doc,text,cursor,end[c],0,0,w-16,choice);
+            stop[c][n] = cursor;
+            while (cursor < end[c] && text[cursor] == ' ') ++cursor;
+        }
+        if (lines[c] > tallest) tallest = lines[c];
+    }
+    int height = tallest*body.step+10;
+    if (*top+height > 896) return 0;
+    if (p) {
+        for (unsigned c = 0; c < columns; ++c) {
+            int x = body.margin+w*c;
+            frame(p,x,*top,w+1,height,1);
+            for (unsigned n = 0; n < lines[c]; ++n)
+                rich_line(p,doc,text,start[c][n],stop[c][n],x+7,*top+5+body.size+n*body.step,w-16,choice);
+        }
+    }
+    *top += height;
+    return after;
+}
+
 size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const char *footer,
                             const reading_style_t choice, const rich_document_t *doc, rich_image_fn image)
 {
@@ -168,8 +214,16 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
             unsigned w = 0, h = 0;
             if (item && image && item->image) {
                 image(item,false);
-                if (item->width && item->height)
-                    fit_figure(item->width,item->height,LAYOUT_NATIVE_HEIGHT-2*body.margin,760,&w,&h);
+                if (item->width && item->height) {
+                    unsigned available = LAYOUT_NATIVE_HEIGHT-2*body.margin;
+                    if (item->width < available) available = item->width;
+                    fit_figure(item->width,item->height,available,760,&w,&h);
+                }
+            }
+            if (!h && !(s.flags & RT_RULE) && end > pos+1) {
+                // Let a missing or unsupported image's description wrap as prose.
+                ++pos;
+                continue;
             }
             int block = (s.flags & RT_RULE) ? 24 : h ? (int)h+14 : 48;
             if (top+block > 894 && pos > offset) break;
@@ -187,7 +241,12 @@ size_t layout_document_page(uint8_t *p, const char *text, size_t offset, const c
             continue;
         }
         if (text[pos] == '\x1e') { ++pos; continue; }
-        bool cell = text[pos] == '\x1c';
+        if (text[pos] == '\x1b') {
+            unsigned next = table_row(p,doc,text,pos,choice,body,&top);
+            if (!next && pos > offset) break;
+            if (next > pos) { pos = next; continue; }
+        }
+        bool cell = text[pos] == '\x1b' || text[pos] == '\x1c';
         unsigned start = pos+cell;
         if (first && s.heading && pos != offset) top += 12;
         if (first && pos && (doc->runs[run_at(doc,pos-1)].style.flags & RT_PRE) &&

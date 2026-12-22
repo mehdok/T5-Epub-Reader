@@ -254,7 +254,10 @@ esp_err_t app_reader_stage_section(unsigned index)
     const epub_section_t *entry = &contents->entries[index];
     esp_err_t err = read_pending(book, entry->chapter, contents);
     if (err != ESP_OK) return err;
-    if (entry->offset >= strlen(scratch)) return ESP_ERR_NOT_FOUND;
+    if (entry->offset >= strlen(scratch)) {
+        epub_document_clear(&pending);
+        return ESP_ERR_NOT_FOUND;
+    }
     before_jump = (location_t){chapter,anchor_offset};
     staged = true;
     swap_chapter((location_t){entry->chapter, entry->offset});
@@ -279,22 +282,32 @@ void app_reader_finish_section(bool displayed)
     staging_link = returning = staged = false;
 }
 
+static unsigned page_end(void)
+{
+    return app_reader_has_page(1) ? starts[page+1] : active.length;
+}
+
+static bool on_page(const rich_resource_t *item, unsigned end)
+{
+    return item->start < end && item->end > starts[page] && item->start < item->end;
+}
+
 static rich_resource_t *page_resource(unsigned index)
 {
-    unsigned end = app_reader_has_page(1) ? starts[page+1] : active.length;
+    unsigned end = page_end();
     for (unsigned i = 0; i < active.resource_count; ++i) {
         rich_resource_t *item = &active.resources[i];
-        if (item->start >= end || item->end <= starts[page] || item->start >= item->end) continue;
-        if (!index--) return item;
+        if (on_page(item,end) && !index--) return item;
     }
     return NULL;
 }
 
 unsigned app_reader_item_count(void)
 {
-    unsigned count = 0;
-    while (page_resource(count)) ++count;
-    return count + has_origin;
+    unsigned count = has_origin, end = page_end();
+    for (unsigned i = 0; i < active.resource_count; ++i)
+        if (on_page(&active.resources[i],end)) ++count;
+    return count;
 }
 
 bool app_reader_item(unsigned index, char *label, size_t capacity)
@@ -351,11 +364,18 @@ esp_err_t app_reader_stage_link(unsigned index)
         free(target);
     }
     if (err != ESP_OK) return err;
-    if (dest.offset >= strlen(scratch)) return ESP_ERR_NOT_FOUND;
+    if (dest.offset >= strlen(scratch)) {
+        epub_document_clear(&pending);
+        return ESP_ERR_NOT_FOUND;
+    }
     before_jump = (location_t){chapter,anchor_offset};
     staged = staging_link = true;
     returning = back;
     swap_chapter(dest);
+    if (page == MAX_PAGES-1 && render(NULL,starts[page],NULL) <= dest.offset) {
+        app_reader_finish_section(false);
+        return ESP_ERR_INVALID_SIZE;
+    }
     return ESP_OK;
 }
 
