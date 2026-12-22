@@ -10,6 +10,7 @@
 #include "layout_module.h"
 #include "typography.h"
 #include "library_nav.h"
+#include "reading_nav.h"
 #include "esp_attr.h"
 #include "settings.h"
 #include "settings_menu.h"
@@ -24,6 +25,7 @@
 #include "sdkconfig.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 static QueueHandle_t events;
 static library_t *library;
@@ -36,6 +38,8 @@ static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
 static settings_menu_t controls;
+static reading_nav_t nav;
+static const epub_contents_t *contents;
 static typography_t preview;
 _Static_assert(sizeof(session.path) >= BOOK_PATH_SIZE, "Session must fit library paths");
 static location_t shown;
@@ -98,7 +102,7 @@ static display_options_t display_options(display_action_t action)
     };
 }
 
-// Only menu slot 0 is disposable. Leave cached reading pages in grayscale.
+// Only menu slot 0 is disposable. Book pages already use the selected ink.
 static esp_err_t present_menu(display_view_t view, int64_t start, display_options_t options)
 {
     if (options.limit && options.mode == PARTIAL_FAST)
@@ -118,6 +122,9 @@ static void message(const char *text, const char *footer, int64_t start)
 static void show_library(int64_t start)
 {
     reading = false;
+    nav.view = BOOK_PAGE;
+    contents = NULL;
+    app_reader_release_contents();
     memset(cached, 0, sizeof(cached));
     unsigned first = selected - selected % LIBRARY_ROWS;
     library_layout_t view = {
@@ -150,7 +157,7 @@ static void cache_page(unsigned slot, int relative)
     cached[slot] = true;
 }
 
-static void present_page(int direction, int64_t start)
+static esp_err_t draw_page(int direction, int64_t start, display_action_t action)
 {
     if (!direction || app_reader_position().chapter != shown.chapter) {
         memset(cached, 0, sizeof(cached));
@@ -162,7 +169,7 @@ static void present_page(int direction, int64_t start)
     bool fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT);
     if (!cached[current]) cache_page(current, 0);
     display_manager_submit_view(current, start, DISPLAY_BOOK, (display_options_t){
-        .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
+        .action = action, .limit = limit, .mode = fast ? PARTIAL_FAST : PARTIAL_REDUCED,
     });
     // Only the two other slots can be written while the panel owns current.
     for (int delta = 1; delta >= -1; delta -= 2) {
@@ -178,9 +185,15 @@ static void present_page(int direction, int64_t start)
         reading = true;
         remember_view();
     } else {
+        memset(cached, 0, sizeof(cached));
         ESP_LOGE(TAG, "Display failed: %s", esp_err_to_name(err));
-        show_library(esp_timer_get_time());
     }
+    return err;
+}
+
+static void present_page(int direction, int64_t start)
+{
+    if (draw_page(direction, start, DISPLAY_AUTO) != ESP_OK) show_library(esp_timer_get_time());
 }
 
 static bool open_selected(int64_t start)
@@ -304,14 +317,58 @@ static void open_settings(int64_t start)
     show_settings(start, DISPLAY_AUTO);
 }
 
+static void show_navigation(int64_t start, const char *notice)
+{
+    char filename[BOOK_PATH_SIZE], section[40];
+    snprintf(filename, sizeof(filename), "%s", library->path[selected] + strlen(BOOK_DIR));
+    char *ext = strrchr(filename, '.');
+    if (ext && !strcasecmp(ext, ".epub")) *ext = 0;
+    for (char *p = filename; *p; ++p) if (*p == '_') *p = ' ';
+    const char *title = contents && *contents->title ? contents->title : filename;
+    snprintf(section, sizeof(section), "Section %u", (unsigned)shown.chapter+1);
+    if (pending_progress || pending_session) notice = "Could not save your place. Check the card.";
+    memset(cached, 0, sizeof(cached));
+    display_view_t view;
+    if (nav.view == BOOK_MENU) {
+        reading_layout_t v = {
+            .title = title, .focus = nav.action, .notice = notice,
+            .section = nav.marked >= 0 ? contents->entries[nav.marked].label : section,
+            .page = app_reader_page_number(),
+        };
+        layout_reading_menu(display_manager_slot(0), &v);
+        view = DISPLAY_READING_MENU;
+    } else {
+        contents_layout_t v = {
+            .title = title, .notice = notice, .focus = nav.row, .first = nav.first,
+            .count = contents ? contents->count : 0, .marked = nav.marked,
+            .numbered = contents && contents->numbered, .truncated = contents && contents->truncated,
+        };
+        for (unsigned i = 0; i < TOC_ROWS && i + v.first < v.count; ++i) {
+            const epub_section_t *entry = &contents->entries[i + v.first];
+            v.labels[i] = entry->label;
+            v.nested[i] = entry->nested;
+        }
+        layout_contents(display_manager_slot(0), &v);
+        view = DISPLAY_CONTENTS;
+    }
+    if (present_menu(view, start, display_options(DISPLAY_AUTO)) != ESP_OK)
+        ESP_ERROR_CHECK_WITHOUT_ABORT(present_menu(view, start, display_options(DISPLAY_FORCE)));
+}
+
+static void reflow_book(void)
+{
+    reading_style_t style;
+    book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
+    app_reader_reflow(style);
+}
+
 static void close_settings(int64_t start)
 {
     menu = false;
     if (reading) {
-        reading_style_t style;
-        book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
-        app_reader_reflow(style);
-        present_page(0, start);
+        reflow_book();
+        if (nav.view == BOOK_MENU) show_navigation(start, NULL);
+        else present_page(0, start);
     } else show_library(start);
 }
 
@@ -328,7 +385,13 @@ static void enter_sleep(bool manual)
         if (menu) message("No wake button available or a button is held.", "Sleep cancelled", esp_timer_get_time());
         return;
     }
-    if (menu) close_settings(esp_timer_get_time());
+    if (reading && (menu || nav.view != BOOK_PAGE)) {
+        // Never leave temporary navigation or an uncommitted destination on the panel.
+        reflow_book();
+        if (draw_page(0, esp_timer_get_time(), DISPLAY_AUTO) != ESP_OK) return;
+        nav.view = BOOK_PAGE;
+        menu = false;
+    } else if (menu) close_settings(esp_timer_get_time());
     if (!checkpoint() || uxQueueMessagesWaiting(events)) return;
     // A host can attach during the checkpoint or settings redraw.
     if (!manual && usb_serial_jtag_is_connected()) return;
@@ -339,6 +402,13 @@ static void enter_sleep(bool manual)
     }
     ESP_LOGI(TAG, "Deep sleep, press the wake button to resume");
     esp_deep_sleep_start();
+}
+
+static void begin_typography(void)
+{
+    controls.preview = true;
+    preview = (typography_t){.fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT)};
+    memcpy(preview.choice, session.style, sizeof(preview.choice));
 }
 
 static void handle_settings(app_event_t e)
@@ -357,6 +427,10 @@ static void handle_settings(app_event_t e)
             controls.preview = false;
             checkpoint();
         }
+        if (!controls.preview && nav.view == BOOK_MENU && nav.action == READ_TYPE) {
+            close_settings(e.accepted_us);
+            return;
+        }
     } else if (e.key == KEY_NEXT || e.key == KEY_PREV) {
         menu_move(&controls, e.key == KEY_NEXT ? 1 : -1, &session, CONFIG_READER_PARTIAL_LIMIT);
     } else if (controls.confirming) {
@@ -369,9 +443,7 @@ static void handle_settings(app_event_t e)
         close_settings(e.accepted_us);
         return;
     } else if (controls.option == OPT_TYPOGRAPHY) {
-        controls.preview = true;
-        preview = (typography_t){.fast = fast_pages(&session, CONFIG_READER_PARTIAL_LIMIT)};
-        memcpy(preview.choice, session.style, sizeof(preview.choice));
+        begin_typography();
     } else if (controls.option == OPT_SLEEP) {
         enter_sleep(true);
         return;
@@ -412,6 +484,58 @@ static void start_sharing(int64_t start)
     message(text, "Press any key to exit", start);
 }
 
+static void resume_book(int64_t start, bool jump, bool force)
+{
+    if (jump && !checkpoint()) {
+        show_navigation(start, NULL);
+        return;
+    }
+    if (jump && app_reader_stage_section(nav.first + nav.row) != ESP_OK) {
+        show_navigation(start, "Cannot open this section. Your place is saved.");
+        return;
+    }
+    esp_err_t err = draw_page(0, start, force ? DISPLAY_FORCE : DISPLAY_AUTO);
+    if (jump) app_reader_finish_section(err == ESP_OK);
+    if (err == ESP_OK) nav.view = BOOK_PAGE;
+    else show_navigation(esp_timer_get_time(), "Display error. Please try again.");
+}
+
+static void handle_navigation(app_event_t e)
+{
+    unsigned count = contents ? contents->count : 0;
+    int64_t start = e.accepted_us;
+    if (e.key == KEY_NEXT || e.key == KEY_PREV) {
+        reading_move(&nav, count, e.key == KEY_NEXT ? 1 : -1);
+    } else if (nav.view == BOOK_CONTENTS) {
+        if (e.key != KEY_SELECT || nav.row == TOC_BACK) nav.view = BOOK_MENU;
+        else if (nav.row >= TOC_ROWS) contents_group(&nav);
+        else {
+            resume_book(start, (int)(nav.first + nav.row) != nav.marked, false);
+            return;
+        }
+    } else if (e.key != KEY_SELECT || nav.action == READ_CONTINUE || nav.action == READ_REFRESH) {
+        resume_book(start, false, e.key == KEY_SELECT && nav.action == READ_REFRESH);
+        return;
+    } else if (nav.action == READ_LIBRARY) {
+        if (!checkpoint()) {
+            show_navigation(start, NULL);
+            return;
+        }
+        show_library(start);
+        return;
+    } else if (nav.action == READ_SETTINGS) {
+        open_settings(start);
+        return;
+    } else if (nav.action == READ_TYPE) {
+        menu = true;
+        controls = (settings_menu_t){.option = OPT_TYPOGRAPHY};
+        begin_typography();
+        show_settings(start, DISPLAY_AUTO);
+        return;
+    } else contents_open(&nav, count);
+    show_navigation(start, NULL);
+}
+
 static void handle(app_event_t e)
 {
     // Do not touch the card until httpd_stop has joined the server task.
@@ -424,6 +548,10 @@ static void handle(app_event_t e)
     }
     if (menu) {
         handle_settings(e);
+        return;
+    }
+    if (nav.view != BOOK_PAGE) {
+        handle_navigation(e);
         return;
     }
     if (e.key == KEY_SETTINGS) {
@@ -443,8 +571,19 @@ static void handle(app_event_t e)
             ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
             return;
         }
-        if (e.key == KEY_SELECT || e.key == KEY_BACK) {
-            checkpoint();
+        if (e.key == KEY_SELECT) {
+            contents = app_reader_contents();
+            nav = (reading_nav_t){.view = BOOK_MENU, .marked = app_reader_section()};
+            show_navigation(e.accepted_us, NULL);
+            return;
+        }
+        if (e.key == KEY_BACK) {
+            if (!checkpoint()) {
+                contents = app_reader_contents();
+                nav = (reading_nav_t){.view = BOOK_MENU, .action = READ_LIBRARY, .marked = app_reader_section()};
+                show_navigation(e.accepted_us, NULL);
+                return;
+            }
             show_library(e.accepted_us);
             return;
         }
@@ -453,6 +592,8 @@ static void handle(app_event_t e)
         else if (err != ESP_ERR_NOT_FOUND) {
             checkpoint();
             reading = false;
+            contents = NULL;
+            app_reader_release_contents();
             message("Cannot read the next section.\nCheck the card or try a different book.",
                     esp_err_to_name(err), e.accepted_us);
         }

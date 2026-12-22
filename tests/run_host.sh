@@ -10,6 +10,8 @@ compile() {
 }
 compile "$layout/tests/test_layout.c" -o "$tmp/layout"
 "$tmp/layout"
+compile -Icomponents/coordinator/private_include tests/host/reading_nav_test.c -o "$tmp/reading_nav"
+"$tmp/reading_nav"
 compile -Itests/host -Icomponents/app/include -Icomponents/app_types/include \
     -Icomponents/epub_module/include tests/host/reader_test.c components/app/app_reader.c -o "$tmp/navigation"
 "$tmp/navigation"

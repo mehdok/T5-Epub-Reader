@@ -10,7 +10,10 @@ esp_err_t display_manager_wait(void);
 
 // Within one view the manager may refresh only changed regions.
 // Use DISPLAY_BOOK for cached reading pages. Plain submissions always use full updates.
-typedef enum { DISPLAY_PAGE, DISPLAY_LIBRARY, DISPLAY_SETTINGS, DISPLAY_BOOK, DISPLAY_TYPOGRAPHY } display_view_t;
+typedef enum {
+    DISPLAY_PAGE, DISPLAY_LIBRARY, DISPLAY_SETTINGS, DISPLAY_BOOK,
+    DISPLAY_TYPOGRAPHY, DISPLAY_READING_MENU, DISPLAY_CONTENTS
+} display_view_t;
 typedef enum { DISPLAY_AUTO, DISPLAY_FORCE, DISPLAY_CLEAN } display_action_t;
 typedef enum { PARTIAL_STANDARD, PARTIAL_REDUCED, PARTIAL_FAST } partial_mode_t;
 typedef struct {

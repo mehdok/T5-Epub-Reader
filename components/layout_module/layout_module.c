@@ -1,5 +1,6 @@
 #include "layout_module.h"
 #include "library_layout.h"
+#include "reading_layout.h"
 #include "settings_layout.h"
 #include <stdio.h>
 #include <strings.h>
@@ -399,18 +400,11 @@ static void centered(uint8_t *p, const char *s, int center, int baseline)
     draw_line(p, line, center - line.width / 2, baseline);
 }
 
-static void book_name(uint8_t *p, const char *name, int baseline)
+static void clipped(uint8_t *p, const char *text, int x, int baseline, int width)
 {
-    char title[280];
-    snprintf(title, sizeof(title), "%s", name);
-    char *ext = strrchr(title, '.');
-    if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
-    for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
-    const int width = 356;
-    line_t line = measure_line(title, width);
+    line_t line = measure_line(text, width);
     if (*line.next) {
         line_t dots = measure_line("...", width);
-        // Keep as much of a long filename as possible, including single words.
         line.end = line.start;
         line.width = 0;
         while (*line.end) {
@@ -421,9 +415,19 @@ static void book_name(uint8_t *p, const char *name, int baseline)
             line.end = next;
             line.width += advance;
         }
-        draw_line(p, dots, 102 + line.width, baseline);
+        draw_line(p, dots, x + line.width, baseline);
     }
-    draw_line(p, line, 102, baseline);
+    draw_line(p, line, x, baseline);
+}
+
+static void book_name(uint8_t *p, const char *name, int baseline)
+{
+    char title[280];
+    snprintf(title, sizeof(title), "%s", name);
+    char *ext = strrchr(title, '.');
+    if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
+    for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
+    clipped(p, title, 102, baseline, 356);
 }
 
 static void heading(uint8_t *p, const char *title)
@@ -598,4 +602,100 @@ void layout_typography(uint8_t *p, const typography_t *view, const char *sample)
     centered(p, view->field == TYPE_FIELDS ? "Tap to save    Hold to cancel" :
              "Tap next    Hold 1s to cancel", 270, 933);
     apply_ink(p, style_ink(c, view->fast));
+}
+
+static void reading_header(uint8_t *p, const char *name)
+{
+    memset(p, 0xff, LAYOUT_PAGE_BYTES);
+    heading(p, name);
+    ink(p, MARGIN, 100, TEXT_WIDTH, 4);
+}
+
+static void place_dot(uint8_t *p, int x, int y)
+{
+    static const int inset[] = {4,2,1,1,0,0,0,0,1,1,2,4};
+    for (int i = 0; i < 12; ++i) ink(p, x+inset[i], y+i, 12-2*inset[i], 1);
+}
+
+static void reading_footer(uint8_t *p, bool contents)
+{
+    ink(p, MARGIN, 894, TEXT_WIDTH, 2);
+    if (contents) {
+        place_dot(p, MARGIN, 920);
+        clipped(p, "Your place", MARGIN+22, 936, 190);
+    } else clipped(p, "Up / Down", MARGIN, 936, 190);
+    line_t press = measure_line("Press to select", 256);
+    draw_line(p, press, MARGIN + TEXT_WIDTH - press.width, 936);
+}
+
+void layout_reading_menu(uint8_t *p, const reading_layout_t *v)
+{
+    static const char *const labels[] = {
+        "Continue reading", "Table of contents", "Typography", "Refresh page", "Settings", "Back to library"
+    };
+    static const char *const help[] = {
+        "Return to the open page.", "Choose a chapter or section.", "Adjust the text for all books.",
+        "Clear shadows and redraw this page.", "Change refresh, sleep and reading options.",
+        "Save your place and show the library."
+    };
+    reading_header(p, "Reading");
+    clipped(p, v->title, MARGIN, 161, TEXT_WIDTH);
+    char page[32];
+    snprintf(page, sizeof(page), "Page %u", v->page);
+    line_t right = measure_line(page, TEXT_WIDTH);
+    clipped(p, v->section, MARGIN, 210, TEXT_WIDTH - right.width - 18);
+    draw_line(p, right, MARGIN + TEXT_WIDTH - right.width, 210);
+    ink(p, MARGIN, 251, TEXT_WIDTH, 1);
+    for (unsigned i = 0; i < READ_COUNT; ++i) {
+        int y = 252 + i * 74;
+        clipped(p, labels[i], 48, y+47, 408);
+        clipped(p, ">", 474, y+47, 32);
+        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 72);
+        ink(p, MARGIN, y+72, TEXT_WIDTH, 1);
+    }
+    settings_text(p, v->notice ? v->notice : help[v->focus], 741, 853);
+    reading_footer(p, false);
+}
+
+void layout_contents(uint8_t *p, const contents_layout_t *v)
+{
+    reading_header(p, "Contents");
+    char range[48];
+    unsigned visible = v->count - v->first;
+    if (visible > TOC_ROWS) visible = TOC_ROWS;
+    if (visible) snprintf(range, sizeof(range), "%u-%u of %u%s", v->first+1,
+                          v->first+visible, v->count, v->truncated ? "+" : "");
+    else strcpy(range, "");
+    line_t right = measure_line(range, TEXT_WIDTH);
+    clipped(p, v->numbered ? "Book sections" : v->title, MARGIN, 149, TEXT_WIDTH-right.width-18);
+    draw_line(p, right, MARGIN+TEXT_WIDTH-right.width, 149);
+    int y = 174;
+    ink(p, MARGIN, y-1, TEXT_WIDTH, 1);
+    if (!visible) {
+        settings_text(p, "No sections are available. You can keep reading from your saved page.", 228, 408);
+        y = 444;
+    }
+    for (unsigned i = 0; i < visible; ++i, y += 58) {
+        char number[16];
+        snprintf(number, sizeof(number), "%u", v->first+i+1);
+        line_t label = measure_line(number, 68);
+        if ((int)(v->first+i) == v->marked) place_dot(p, 40, y+22);
+        draw_line(p, label, 115-label.width, y+39);
+        int x = v->nested[i] ? 152 : 128;
+        clipped(p, v->labels[i], x, y+39, 498-x);
+        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 56);
+        ink(p, MARGIN, y+56, TEXT_WIDTH, 1);
+    }
+    const char *actions[] = {"Previous sections", "Next sections", "Back to menu"};
+    for (unsigned i = TOC_PREVIOUS; i < TOC_END; ++i) {
+        if ((i == TOC_PREVIOUS && !v->first) || (i == TOC_NEXT && v->first+visible >= v->count)) continue;
+        settings_row(p, y, actions[i-TOC_PREVIOUS], ">", v->focus == i);
+        y += 52;
+    }
+    char detail[192] = "";
+    if (v->focus < visible)
+        snprintf(detail, sizeof(detail), "%s · %s", (int)(v->first+v->focus) == v->marked ?
+                 "Resume" : "Open", v->labels[v->focus]);
+    settings_text(p, v->notice ? v->notice : detail, y+42, 873);
+    reading_footer(p, visible && v->marked >= 0);
 }

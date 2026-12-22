@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include "app_types.h"
+#include "epub_module.h"
 #include "reading_style.h"
 #include "esp_err.h"
 esp_err_t app_reader_init(void);
@@ -12,3 +13,12 @@ void app_reader_render(uint8_t *pixels, int relative);
 bool app_reader_has_page(int relative);
 // Valid while a book is open, until the next chapter load.
 const char *app_reader_sample(void);
+
+// Navigation data is borrowed until the next open or app_reader_release_contents.
+const epub_contents_t *app_reader_contents(void);
+void app_reader_release_contents(void);
+int app_reader_section(void);
+unsigned app_reader_page_number(void);
+// After a successful stage, finish before any other navigation or chapter read.
+esp_err_t app_reader_stage_section(unsigned index);
+void app_reader_finish_section(bool displayed);

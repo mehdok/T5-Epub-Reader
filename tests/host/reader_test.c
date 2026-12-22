@@ -20,6 +20,25 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
     return ESP_OK;
 }
 
+esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
+{
+    assert(!strcmp(path, "fixture"));
+    memset(toc, 0, sizeof(*toc));
+    toc->count = 5;
+    toc->entries[1] = (epub_section_t){.fragment = "sub", .offset = UINT32_MAX};
+    toc->entries[2] = (epub_section_t){.fragment = "broken", .offset = UINT32_MAX};
+    toc->entries[3].chapter = 1;
+    toc->entries[4].chapter = 2;
+    return ESP_OK;
+}
+
+esp_err_t epub_read_indexed(const char *path, unsigned index, char *out, size_t capacity,
+                            epub_contents_t *toc)
+{
+    if (!index) toc->entries[1].offset = 43 * strlen("A long walk on the beach.\n");
+    return epub_read_chapter(path, index, out, capacity);
+}
+
 int main(void)
 {
     const reading_style_t defaults = READING_DEFAULTS;
@@ -75,5 +94,35 @@ int main(void)
     app_reader_render(actual, 0);
     assert(!memcmp(expected, actual, sizeof(actual)));
     assert(app_reader_turn(-1) == ESP_OK && app_reader_position().offset < bookmark.offset);
+    assert(app_reader_open("fixture", bookmark, defaults) == ESP_OK);
+    app_reader_render(expected, 0);
+    unsigned original = app_reader_page_number();
+    assert(app_reader_contents()->count == 5 && app_reader_section() == 0);
+    before = reads;
+    assert(app_reader_contents()->count == 5 && reads == before);
+    assert(app_reader_stage_section(2) == ESP_ERR_NOT_FOUND);
+    assert(app_reader_stage_section(3) == ESP_ERR_NOT_FOUND);
+    assert(app_reader_stage_section(5) == ESP_ERR_NOT_FOUND);
+    assert(app_reader_position().offset == bookmark.offset);
+    assert(app_reader_stage_section(4) == ESP_OK && app_reader_position().chapter == 2);
+    app_reader_finish_section(false);
+    assert(app_reader_position().chapter == 0 && app_reader_position().offset == bookmark.offset);
+    assert(app_reader_page_number() == original);
+    app_reader_render(actual, 0);
+    assert(!memcmp(expected, actual, sizeof(actual)));
+    assert(app_reader_stage_section(1) == ESP_OK);
+    app_reader_finish_section(true);
+    assert(app_reader_section() == 1 && app_reader_page_number() > original);
+    location_t jump = app_reader_position();
+    assert(jump.offset == 43 * strlen("A long walk on the beach.\n"));
+    app_reader_reflow(large);
+    assert(app_reader_position().offset == jump.offset);
+    assert(app_reader_stage_section(4) == ESP_OK);
+    app_reader_finish_section(true);
+    assert(app_reader_section() == 4 && !strcmp(app_reader_sample(), "Final page."));
+    assert(app_reader_open("fixture", jump, large) == ESP_OK);
+    assert(app_reader_contents() && app_reader_section() == 1);
+    app_reader_release_contents();
+    puts("Section staging, exact heading jumps and display rollback passed");
     puts("Reader navigation, reflow, restored anchors and styled prefetch passed");
 }
