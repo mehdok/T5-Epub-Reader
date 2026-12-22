@@ -5,7 +5,7 @@
 #include <strings.h>
 #include <ctype.h>
 
-enum { MAX_RUNS = 16384, MAX_MEDIA = 1024, RULES = 96 };
+enum { RULES = 96 };
 typedef struct {
     char selector[64];
     uint16_t flags;
@@ -17,7 +17,7 @@ struct rich_builder {
     const char *base;
     rich_style_t stack[64], style;
     int counters[64];
-    unsigned capacity, media_capacity, rules, sheets;
+    unsigned capacity, media_capacity, anchor_capacity, rules, sheets;
     int marker;
     bool in_style;
     rule_t css[RULES];
@@ -36,6 +36,7 @@ void epub_document_clear(rich_document_t *doc)
     }
     free(doc->resources);
     free(doc->runs);
+    free(doc->anchors);
     *doc = (rich_document_t){0};
 }
 
@@ -45,6 +46,7 @@ rich_builder_t *rich_begin(rich_document_t *doc, epub_zip_t *zip, const char *ch
     if (b) {
         memset(b, 0, sizeof(*b));
         b->doc = doc;
+        doc->anchors_complete = true;
         b->zip = zip;
         b->base = chapter;
     }
@@ -63,6 +65,28 @@ static void *grow(void *old, unsigned *capacity, size_t size, unsigned limit)
     return next;
 }
 
+// Record IDs even when the user has never opened Contents. If space runs
+// out, keep the chapter readable and fall back to targeted resolution.
+void rich_anchor(rich_builder_t *b, const char *name, unsigned offset)
+{
+    rich_document_t *d = b->doc;
+    if (!d->anchors_complete || !*name) return;
+    if (d->anchor_count == b->anchor_capacity) {
+        void *next = grow(d->anchors, &b->anchor_capacity, sizeof(*d->anchors), RICH_ANCHOR_LIMIT);
+        if (!next) {
+            free(d->anchors);
+            d->anchors = NULL;
+            d->anchor_count = 0;
+            d->anchors_complete = false;
+            return;
+        }
+        d->anchors = next;
+    }
+    rich_anchor_t *anchor = &d->anchors[d->anchor_count++];
+    strcpy(anchor->name, name);
+    anchor->offset = offset;
+}
+
 bool rich_pre(rich_builder_t *b) { return b && (b->style.flags & RT_PRE); }
 
 bool rich_mark(rich_builder_t *b, unsigned offset)
@@ -78,7 +102,7 @@ bool rich_mark(rich_builder_t *b, unsigned offset)
     }
     if (d->count && !memcmp(&d->runs[d->count-1].style, &style, sizeof(style))) return true;
     if (d->count == b->capacity) {
-        void *ptr = grow(d->runs, &b->capacity, sizeof(*d->runs), MAX_RUNS);
+        void *ptr = grow(d->runs, &b->capacity, sizeof(*d->runs), RICH_RUN_LIMIT);
         if (!ptr) return false;
         d->runs = ptr;
     }
@@ -211,7 +235,7 @@ static unsigned resource(rich_builder_t *b, epub_span_t ref, bool image)
     else if (epub_resolve_path(b->base,ref,path) != ESP_OK) return 0;
     const char *hash = strchr(raw,'#');
     if (doc->resource_count == b->media_capacity) {
-        void *next = grow(doc->resources,&b->media_capacity,sizeof(*doc->resources),MAX_MEDIA);
+        void *next = grow(doc->resources,&b->media_capacity,sizeof(*doc->resources),RICH_RESOURCE_LIMIT);
         if (!next) return 0;
         doc->resources = next;
     }

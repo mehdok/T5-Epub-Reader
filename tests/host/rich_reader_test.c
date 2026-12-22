@@ -4,6 +4,11 @@
 #include "layout_module.h"
 #include "rich_layout.h"
 #include <assert.h>
+#include "cache.h"
+#include <fcntl.h>
+#include <glob.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,6 +88,80 @@ static void check_rotation(void)
     }
     layout_book_battery(page, 0, LANDSCAPE_LEFT);
     layout_book_battery(other, 0, LANDSCAPE_RIGHT);
+}
+
+// Only called on our generated fixture inside the temporary test directory.
+static void verify_chapter_cache(void)
+{
+    rich_document_t doc = {0};
+    assert(app_reader_open(path,(location_t){0},defaults,PORTRAIT)==ESP_OK);
+    assert(app_reader_render(page,0));
+    const epub_contents_t *toc = app_reader_contents();
+    assert(toc && toc->count == 2);
+    unsigned offset = toc->entries[0].offset;
+    assert(offset && offset < strlen(app_reader_sample()));
+    assert(!strncmp(app_reader_sample()+offset,"Test heading",12));
+    app_reader_close();
+
+    // Preserve the book identity but make EPUB extraction impossible.
+    struct stat saved;
+    assert(!stat(path,&saved) && !rename(path,"fixture-original"));
+    FILE *f = fopen(path,"wb");
+    assert(f && !fseek(f,saved.st_size-1,SEEK_SET) && fputc(0,f)==0 && !fclose(f));
+    struct timespec times[2]={{saved.st_mtime,0},{saved.st_mtime,0}};
+    assert(!utimensat(AT_FDCWD,path,times,0));
+    assert(!library_chapter_load(path,0,text,2,&doc));
+    assert(library_chapter_load(path,0,text,sizeof(text),&doc));
+    assert(doc.anchors_complete && doc.anchor_count && doc.resource_count >= 2);
+    assert(!strcmp(doc.resources[1].fragment,"go"));
+    epub_document_clear(&doc);
+    assert(app_reader_open(path,(location_t){0},defaults,PORTRAIT)==ESP_OK);
+    assert(app_reader_render(other,0) && !memcmp(page,other,sizeof(page)));
+    toc = app_reader_contents();
+    assert(toc && toc->entries[0].offset == offset);
+    assert(app_reader_stage_section(0)==ESP_OK);
+    app_reader_finish_section(true);
+    assert(app_reader_section()==0);
+    app_reader_close();
+    times[1].tv_sec += 10;
+    assert(!utimensat(AT_FDCWD,path,times,0));
+    assert(!library_chapter_load(path,0,text,sizeof(text),&doc));
+    assert(!rename("fixture-original",path));
+
+    // Damage the metadata CRC, then confirm normal open repairs the entry.
+    glob_t files = {0};
+    assert(!glob(CACHE_DIR "/chapters/*/00000000.bin",0,NULL,&files) && files.gl_pathc == 1);
+    f = fopen(files.gl_pathv[0],"r+b");
+    assert(f && !fseek(f,-1,SEEK_END));
+    int byte = fgetc(f);
+    assert(byte >= 0 && !fseek(f,-1,SEEK_END) && fputc(byte^1,f) >= 0 && !fclose(f));
+    globfree(&files);
+    assert(!library_chapter_load(path,0,text,sizeof(text),&doc));
+    assert(app_reader_open(path,(location_t){0},defaults,PORTRAIT)==ESP_OK);
+    app_reader_close();
+    assert(library_chapter_load(path,0,text,sizeof(text),&doc));
+    epub_document_clear(&doc);
+    library_invalidate(path);
+    assert(!library_chapter_load(path,0,text,sizeof(text),&doc));
+    puts("Warm chapter pixels, anchors, identity, corruption recovery and invalidation passed");
+}
+
+static void verify_image_turns(void)
+{
+    reading_style_t mono = READING_DEFAULTS;
+    mono[TYPE_INK] = 2;
+    for (unsigned dir = PORTRAIT; dir < ORIENTATION_COUNT; ++dir) {
+        assert(app_reader_open(path,(location_t){0},mono,dir)==ESP_OK);
+        assert(app_reader_render(page,0));
+        assert(app_reader_has_page(1) && app_reader_turn(1)==ESP_OK);
+        assert(!app_reader_render(other,0));
+        assert(app_reader_render(other,-1));
+        assert(!memcmp(page,other,sizeof(page)));
+        assert(app_reader_turn(-1)==ESP_OK);
+        assert(app_reader_render(page,0) && !memcmp(page,other,sizeof(page)));
+        app_reader_close();
+    }
+    puts("Prefetched and freshly rendered monochrome image pages match in all orientations");
 }
 
 static void navigation(void)
@@ -185,6 +264,8 @@ int main(int argc, char **argv)
             verify_header(orientation,pages);
             assert(images && !failures);
         }
+        verify_chapter_cache();
+        verify_image_turns();
         navigation();
     }
 }

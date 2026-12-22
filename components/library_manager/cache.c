@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include "esp_rom_crc.h"
 #include <errno.h>
+#include <dirent.h>
+#include <strings.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -163,8 +165,11 @@ static bool asset_header(FILE *f, const book_id_t *id, const char *magic, bool w
     return read_block(f, data, sizeof(data)) && !memcmp(expected, data, sizeof(data));
 }
 
+static void remove_chapters(const book_id_t *id);
+
 void cache_remove_assets(const book_id_t *id)
 {
+    remove_chapters(id);
     char path[CACHE_PATH];
     asset_path(path, CACHE_DIR "/covers", id);
     unlink(path);
@@ -327,4 +332,223 @@ uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint)
         }
     }
     return pixels;
+}
+
+// CHP1 stores normalized text separately from compact, pointer-free metadata.
+// Change the version when extraction rules or the on-card representation change.
+#define CHAPTER_DIR CACHE_DIR "/chapters"
+enum { RUN_BYTES = 12, RESOURCE_BYTES = 13, ANCHOR_BYTES = 100, MAX_PATH_BYTES = 512 };
+_Static_assert(sizeof(((rich_anchor_t *)0)->name) == ANCHOR_BYTES-4, "Change CHP version");
+
+static void chapter_dir(char *dir, const book_id_t *id)
+{
+    uint8_t bytes[ID_BYTES];
+    encode_id(bytes, id);
+    snprintf(dir, CACHE_PATH, CHAPTER_DIR "/%08" PRIx32, crc(0, bytes, sizeof(bytes)));
+}
+
+static void remove_chapters(const book_id_t *id)
+{
+    char dir[CACHE_PATH], file[CACHE_PATH+14];
+    chapter_dir(dir, id);
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *entry;
+    while ((entry = readdir(d))) {
+        const char *name = entry->d_name;
+        if (strspn(name, "0123456789abcdefABCDEF") != 8 || strcasecmp(name+8, ".bin")) continue;
+        snprintf(file, sizeof(file), "%s/%.12s", dir, name);
+        FILE *f = fopen(file, "rb");
+        if (!f) continue;
+        bool match = asset_header(f, id, "CHP\1", false);
+        fclose(f);
+        if (match) unlink(file);
+    }
+    closedir(d);
+    rmdir(dir);
+}
+
+static bool chapter_path(const char *book, unsigned chapter, book_id_t *id,
+                         char *dir, char *path)
+{
+    if (!book || strlen(book) >= sizeof(id->path)) return false;
+    strcpy(id->path, book);
+    if (!cache_identity(id)) return false;
+    chapter_dir(dir, id);
+    snprintf(path, CACHE_PATH+14, "%s/%08x.bin", dir, chapter);
+    return true;
+}
+
+static void put16(uint8_t *p, uint16_t n)
+{
+    p[0] = n;
+    p[1] = n >> 8;
+}
+
+static uint16_t get16(const uint8_t *p)
+{
+    return p[0] | (uint16_t)p[1] << 8;
+}
+
+static void *chapter_alloc(size_t bytes)
+{
+    return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
+static size_t string_bytes(const char *s)
+{
+    return s ? strlen(s)+1 : 0;
+}
+
+static uint8_t *pack_chapter(const rich_document_t *doc, size_t *size)
+{
+    *size = doc->count * RUN_BYTES + doc->anchor_count * ANCHOR_BYTES;
+    for (unsigned i = 0; i < doc->resource_count; ++i) {
+        const rich_resource_t *r = &doc->resources[i];
+        size_t path = string_bytes(r->path), fragment = string_bytes(r->fragment);
+        if (!path || path > MAX_PATH_BYTES || fragment > MAX_PATH_BYTES) return NULL;
+        *size += RESOURCE_BYTES + path + fragment;
+    }
+    uint8_t *data = chapter_alloc(*size);
+    if (!data) return NULL;
+    uint8_t *p = data;
+    for (unsigned i = 0; i < doc->count; ++i, p += RUN_BYTES) {
+        const rich_run_t *run = &doc->runs[i];
+        put32(p, run->start);
+        put16(p+4, run->style.flags);
+        put16(p+6, run->style.resource);
+        p[8] = run->style.heading;
+        p[9] = run->style.indent;
+        put16(p+10, run->style.marker);
+    }
+    for (unsigned i = 0; i < doc->anchor_count; ++i, p += ANCHOR_BYTES) {
+        put32(p, doc->anchors[i].offset);
+        memset(p+4, 0, ANCHOR_BYTES-4);
+        strcpy((char *)p+4, doc->anchors[i].name);
+    }
+    for (unsigned i = 0; i < doc->resource_count; ++i) {
+        const rich_resource_t *r = &doc->resources[i];
+        size_t path = string_bytes(r->path), fragment = string_bytes(r->fragment);
+        put32(p, r->start);
+        put32(p+4, r->end);
+        p[8] = r->image;
+        put16(p+9, path);
+        put16(p+11, fragment);
+        p += RESOURCE_BYTES;
+        memcpy(p, r->path, path);
+        if (fragment) memcpy(p+path, r->fragment, fragment);
+        p += path + fragment;
+    }
+    return data;
+}
+
+bool library_chapter_save(const char *book, unsigned chapter, const char *text,
+                          const rich_document_t *doc)
+{
+    book_id_t id = {0};
+    char dir[CACHE_PATH], path[CACHE_PATH+14];
+    if (!doc->anchors_complete || !doc->length || !doc->count ||
+        doc->length != strlen(text) || doc->count > RICH_RUN_LIMIT ||
+        doc->anchor_count > RICH_ANCHOR_LIMIT || doc->resource_count > RICH_RESOURCE_LIMIT ||
+        !chapter_path(book, chapter, &id, dir, path)) return false;
+    size_t size;
+    uint8_t *data = pack_chapter(doc, &size);
+    if (!data) return false;
+    uint8_t header[24];
+    put32(header, chapter);
+    put32(header+4, doc->length);
+    put32(header+8, doc->count);
+    put32(header+12, doc->anchor_count);
+    put32(header+16, doc->resource_count);
+    put32(header+20, size);
+    FILE *f = begin(CHAPTER_DIR);
+    bool ok = f && finish(f, path, directory(dir) && asset_header(f, &id, "CHP\1", true) &&
+                          write_block(f, header, sizeof(header)) &&
+                          write_block(f, text, doc->length) && write_block(f, data, size));
+    free(data);
+    return ok;
+}
+
+static char *chapter_string(const uint8_t *p, unsigned n)
+{
+    if (!n || p[n-1] || memchr(p, 0, n-1)) return NULL;
+    char *s = chapter_alloc(n);
+    if (s) memcpy(s, p, n);
+    return s;
+}
+
+static bool unpack_chapter(rich_document_t *doc, const uint8_t *p, size_t bytes, unsigned resources)
+{
+    const uint8_t *end = p + bytes;
+    doc->runs = chapter_alloc(doc->count * sizeof(*doc->runs));
+    if (doc->anchor_count) doc->anchors = chapter_alloc(doc->anchor_count * sizeof(*doc->anchors));
+    if (resources) doc->resources = chapter_alloc(resources * sizeof(*doc->resources));
+    if (!doc->runs || (doc->anchor_count && !doc->anchors) || (resources && !doc->resources)) return false;
+    for (unsigned i = 0; i < doc->count; ++i, p += RUN_BYTES) {
+        rich_run_t *run = &doc->runs[i];
+        run->start = get32(p);
+        run->style = (rich_style_t){get16(p+4), get16(p+6), p[8], p[9], (int16_t)get16(p+10)};
+        if (run->start >= doc->length || (i && run->start <= doc->runs[i-1].start) ||
+            run->style.resource > resources || run->style.heading > 6) return false;
+    }
+    for (unsigned i = 0; i < doc->anchor_count; ++i, p += ANCHOR_BYTES) {
+        rich_anchor_t *anchor = &doc->anchors[i];
+        anchor->offset = get32(p);
+        if (anchor->offset != UINT32_MAX && anchor->offset >= doc->length) return false;
+        if (!p[4] || p[ANCHOR_BYTES-1]) return false;
+        memcpy(anchor->name, p+4, sizeof(anchor->name));
+    }
+    for (unsigned i = 0; i < resources; ++i) {
+        if (end-p < RESOURCE_BYTES) return false;
+        unsigned path = get16(p+9), fragment = get16(p+11);
+        rich_resource_t *r = &doc->resources[doc->resource_count++];
+        *r = (rich_resource_t){.start = get32(p), .end = get32(p+4), .image = p[8] != 0};
+        if (p[8] > 1 || path < 2 || path > MAX_PATH_BYTES || fragment > MAX_PATH_BYTES ||
+            r->end > doc->length || (r->start == UINT32_MAX ? r->end != 0 : r->start >= r->end)) return false;
+        p += RESOURCE_BYTES;
+        if ((size_t)(end-p) < path + fragment) return false;
+        r->path = chapter_string(p, path);
+        if (fragment) r->fragment = chapter_string(p+path, fragment);
+        if (!r->path || (fragment && !r->fragment)) return false;
+        p += path + fragment;
+    }
+    doc->anchors_complete = true;
+    return p == end;
+}
+
+bool library_chapter_load(const char *book, unsigned chapter, char *text, size_t capacity,
+                          rich_document_t *doc)
+{
+    book_id_t id = {0};
+    char dir[CACHE_PATH], path[CACHE_PATH+14];
+    if (!chapter_path(book, chapter, &id, dir, path)) return false;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    uint8_t header[24];
+    uint8_t *data = NULL;
+    bool ok = false;
+    if (!asset_header(f, &id, "CHP\1", false) || !read_block(f, header, sizeof(header)) ||
+        get32(header) != chapter) goto done;
+    unsigned length = get32(header+4), runs = get32(header+8), anchors = get32(header+12);
+    unsigned resources = get32(header+16), size = get32(header+20);
+    if (!length || length >= capacity || !runs || runs > RICH_RUN_LIMIT ||
+        anchors > RICH_ANCHOR_LIMIT || resources > RICH_RESOURCE_LIMIT) goto done;
+    size_t fixed = runs * RUN_BYTES + anchors * ANCHOR_BYTES + resources * RESOURCE_BYTES;
+    if (size < fixed || size > fixed + resources * 2 * MAX_PATH_BYTES) goto done;
+    data = chapter_alloc(size);
+    if (!data || !read_block(f, text, length) || memchr(text, 0, length) ||
+        !read_block(f, data, size) || fgetc(f) != EOF || ferror(f)) goto done;
+    text[length] = 0;
+    doc->length = length;
+    doc->count = runs;
+    doc->anchor_count = anchors;
+    ok = unpack_chapter(doc, data, size, resources);
+done:
+    fclose(f);
+    free(data);
+    if (!ok) {
+        epub_document_clear(doc);
+        if (capacity) text[0] = 0;
+    }
+    return ok;
 }

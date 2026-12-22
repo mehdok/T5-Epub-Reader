@@ -31,6 +31,12 @@ The coordinator checks for queued input before preparing each adjacent page. The
 
 Open a book with several headings in one chapter. Press the wheel before visiting Contents. Check that `Opening menu...` has no `chapter_ms` stage. Compare `dispatch_us` and `panel_us` separately. The transition still uses a full screen refresh. Select Table of contents and verify the current section marker, then go back and reopen Contents. The second visit in the same chapter should reuse the resolved headings.
 
+## Chapter cache and illustrated turns
+
+On first opening a chapter, look for `chapter_cache=stored`. Close and reopen the same book to check for `chapter_cache=hit`. Compare `chapter_ms` separately from image timing and panel refresh. Stages below 30 ms omit the duration. A failed write logs `chapter_cache=uncached` and reading continues.
+
+In Fast mode, turn from text to an illustration and back, then continue between two text pages. Check both wheel directions. The illustrated page should log `image=1` and `mode=full`. Leaving it should also give a full refresh. Text-to-text turns should resume Fast mode. Look for residual marks and compare the illustration against a manual refresh of the same page.
+
 ## Checking partial refresh
 
 Start with the [page refresh controls](user-guide.md#regional-refresh). Menu highlights and book pages have separate settings.

@@ -22,6 +22,18 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
     return ESP_OK;
 }
 
+bool library_chapter_load(const char *path, unsigned index, char *out, size_t size, rich_document_t *doc)
+{
+    (void)path; (void)index; (void)out; (void)size; (void)doc;
+    return false;
+}
+
+bool library_chapter_save(const char *path, unsigned index, const char *out, const rich_document_t *doc)
+{
+    (void)path; (void)index; (void)out; (void)doc;
+    return false;
+}
+
 esp_err_t library_contents_load(const char *path, epub_contents_t *toc)
 {
     assert(!strcmp(path, "fixture"));

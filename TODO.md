@@ -54,6 +54,9 @@
 - [x] Add delayed busy feedback, stage progress and timing logs.
 - [ ] Compare Auto and Off on the board when opening books, crossing an image-heavy chapter and changing settings. Check the header clears on cancel, input bursts and sleep. Record queue, panel and worker timing.
 - [x] Defer chapter fragment resolution until the reader selects Table of contents.
+- [x] Cache [parsed chapters and section offsets](docs/storage.md#parsed-chapters) on demand.
+- [x] Fully refresh transitions onto and off illustrated pages.
+- [ ] Compare cold and warm chapter timings and [check illustrated turns](docs/development.md#chapter-cache-and-illustrated-turns) on the panel.
 - [ ] Reduce input delays during image prefetch.
 
 ## 6. Rich EPUB reading

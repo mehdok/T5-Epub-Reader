@@ -19,6 +19,7 @@ The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itse
     │   ├── library.idx
     │   ├── covers/a3f82b10.bin
     │   ├── toc/a3f82b10.bin
+    │   ├── chapters/af3b182d/00000000.bin
     │   ├── figures/3bf0129c.bin
     │   └── write.tmp          Only during writes or after interruption
     └── b472ce91.rd1           First saved position for another book
@@ -32,7 +33,7 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
 | Session | The current v9 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography, library preferences, reading orientation and header choices. Version 9 appends a 32-bit flag before the CRC (0 Auto, 1 Off) for the busy indicator. Older records default to Auto. Version 8 adds three 32-bit values for progress, battery and chapter title before the CRC. The reader maps progress ID 3 to Off and all other valid IDs to On. It saves (3, 3, 0) for Off and (0, 0, 0) for On. Older versions default to On. Version 7 appends a 32-bit orientation field before the CRC (0 portrait, 1 landscape left, 2 landscape right). Versions 1–6 open in portrait. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
 | Per-book progress | Each v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
-| Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails, contents and grayscale figures. |
+| Temporary data | Rendered pages live in RAM. The card caches parsed chapters with section offsets, metadata, thumbnails, contents and grayscale figures. |
 
 [Settings storage](../components/settings/settings.c) alternates slots by sequence number, flushes writes and checks the CRC on load. The highest valid sequence wins. Keep both slots so the older one can recover a torn write. These are binary firmware records. Editing them as text can invalidate them.
 
@@ -44,7 +45,7 @@ On first opening a nonzero legacy position, the reader counts non-whitespace byt
 
 The [library manager](../components/library_manager/include/library_manager.h) uses the directory as the source of truth. When resuming a book it checks the saved path and opens that file directly. Returning to the library triggers the deferred scan. If the file is missing or fails to open, the reader scans the directory and shows the library.
 
-A scan enumerates eligible files, sorts paths case-insensitively and reads the binary index sequentially. Only records matching a current path are used. The coordinator asks for five list entries or four grid tiles at a time. For each new row the manager checks file size and modification time before trusting metadata, loads progress separately and reads or generates a thumbnail. It reserves five thumbnails in PSRAM (121,500 bytes) so wheel movement within the page avoids repeat decoding. Contents load when the reading menu opens. Filename, title and author sorting and substring search are available through the C API. Settings → Library exposes all three sort orders. Search is available through the C API. Searching or sorting by metadata can cause additional EPUB reads.
+A scan enumerates eligible files, sorts paths case-insensitively and reads the binary index sequentially. Only records matching a current path are used. The coordinator asks for five list entries or four grid tiles at a time. For each new row the manager checks file size and modification time before trusting metadata, loads progress separately and reads or generates a thumbnail. It reserves five thumbnails in PSRAM (121,500 bytes) so wheel movement within the page avoids repeat decoding. The navigation index loads only when you select Table of contents. Filename, title and author sorting and substring search are available through the C API. Settings → Library exposes all three sort orders. Search is available through the C API. Searching or sorting by metadata can cause additional EPUB reads.
 
 The catalog grows with available PSRAM. Each entry needs roughly 560 bytes plus allocator and pointer overhead. The manager stops adding entries when free PSRAM falls below 3 MiB or allocation fails. Full paths must fit 280 bytes including the terminator. An incomplete scan displays **Partial list** and preserves the existing index. The web manager enumerates files independently during exclusive access to the card. Leaving Wi-Fi triggers a rescan.
 
@@ -56,9 +57,24 @@ See [cache.c](../components/library_manager/cache.c) for the serializer. Integer
 | --- | --- |
 | `library.idx` | 12-byte header with ASCII `LIB`, version byte 1 and record count. Each 549-byte record holds identity, title (160), first creator (96), cover flag (1) and CRC (4). Only indexed books have records. |
 | `covers/<key>.bin` | 296-byte header with `IMG`, version 2, identity and CRC. A 24,300-byte bitmap plus CRC follows. Each of 270 rows has 180 grayscale pixels packed two per byte, left pixel in the high nibble. |
-| `toc/<key>.bin` | 296-byte header with `TOC`, version 1, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
+| `toc/<key>.bin` | 296-byte header with `TOC`, version 1, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader matches fragments against the active chapter’s anchor list. |
 
-### Chapter figures
+### Parsed chapters
+
+The reader caches each nonempty, fully parsed chapter on first use in `reader/cache/chapters/<book-key>/<chapter>.bin`. The directory key is CRC32 of the entire 288-byte encoded book identity. The filename is the zero-based spine index as eight hexadecimal digits. A new path, file size or modification time changes the identity. If you manually replace a file while preserving all three, clear the disposable cache. Web edits invalidate the old chapter files.
+
+The `CHP` v1 format uses four CRC-protected blocks.
+
+1. The four-byte signature and version followed by the book identity.
+2. Six little-endian 32-bit values giving the chapter index, UTF-8 byte length, run count, anchor count, resource count and metadata byte length.
+3. Normalized text without a trailing NUL.
+4. Style runs (12 bytes each), anchors (32-bit text offset and 96-byte name), then resources. Each resource has 32-bit start and end offsets, a one-byte image flag and two 16-bit string lengths followed by the archive path and optional fragment. Nonempty string lengths include the NUL terminator. An unresolved anchor uses `UINT32_MAX`.
+
+Offsets refer to the normalized text. Changing fonts or orientation only changes pagination. The reader can match an EPUB navigation fragment to a saved offset without rereading XHTML. Up to 2,048 anchors per chapter are collected independently of the table of contents. If anchor collection runs out of space, the reader skips caching that chapter and can still resolve the requested headings from the EPUB.
+
+Missing, outdated or damaged records fall back to EPUB extraction. Cache write failure leaves the active chapter usable. Cache files contain book text and grow as you read. To reclaim space, power off and remove the `chapters` directory. Keep the session and reading position records outside `cache`. Increment the chapter format version when changing extraction semantics or record layout.
+
+## Chapter figures
 
 Older firmware stored optional page counts in `reader/cache/pages/` and `reader/cache/wide/`. The reader no longer uses these files. They are separate from reading positions.
 

@@ -47,13 +47,15 @@ for name, width, height, color, pixel in [
 with zipfile.ZipFile("technical.epub", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>')
     z.writestr("package.opf", """<package><manifest>
+        <item properties="nav" href="toc.xhtml" id="toc" media-type="application/xhtml+xml"/>
         <item href="a.xhtml" id="a" media-type="application/xhtml+xml"/>
         <item href="b.xhtml" id="b" media-type="application/xhtml+xml"/>
         </manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>""")
+    z.writestr("toc.xhtml", '<html><nav epub:type="toc"><ol><li><a href="a.xhtml#heading">Heading</a></li><li><a href="b.xhtml#go">Destination</a></li></ol></nav></html>')
     z.write("alpha.png", "art.png")
     z.writestr("a.xhtml", """<html><body><img src="art.png" alt="Board"/>
         <a href="b.xhtml#go">Jump</a><figcaption>Figure one</figcaption>
-        <h1>Test heading</h1><ol><li>One</li><li>Two</li></ol><hr/>
+        <h1 id="heading">Test heading</h1><ol><li>One</li><li>Two</li></ol><hr/>
         <pre>  a\n\n    b\n\tc</pre><p>legacy passage</p>"""
         + "<p>Example with <strong>bold</strong> and <em>italic</em> words.</p>" * 32
         + '<table><tr><th>Pin</th><th>Signal</th></tr><tr><td>12</td><td>Clock</td></tr></table>'

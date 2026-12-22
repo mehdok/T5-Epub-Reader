@@ -63,7 +63,7 @@ Tap the wheel centre on a book page to open the [reading menu](reading-menu.png)
 - The dot marks your place. The highlight follows the wheel. Browse seven entries at a time with **Next sections** and **Previous sections**. Select the marked entry to resume the same page or another entry to jump. A failed jump leaves the earlier place available. Back returns to the menu with Table of contents selected.
 - **Orientation** cycles through Portrait, Landscape left and Landscape right. Turn the device in the named direction from portrait. Choose **Continue reading** or press Back to see the result. The page number may change as the text reflows around your saved passage.
 - **Typography** and **Settings** return to the reading menu. **Refresh page** redraws the open page once. Sleeping in a menu restores the last reading page before power down.
-- The reading menu uses information already in memory, falling back to the filename and a numbered section. Selecting **Table of contents** loads the index from microSD or builds it from the EPUB. Resolving the current heading can take several seconds on the first visit in a chapter. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
+- The reading menu uses information already in memory, falling back to the filename and a numbered section. Selecting **Table of contents** loads the index from microSD or builds it from the EPUB. The active chapter normally already has the heading positions. Building a missing contents index can still take time. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
 - The index covers the first 512 linear documents and up to 512 entries. A plus after the count indicates a limit was reached. Navigation documents are limited to 512 KiB. Unsupported targets outside the linear XHTML spine are skipped. A missing heading in a known document reports an error on selection. Ordinary page turns remain available without an index.
 
 ### Formatted chapters, diagrams and links
@@ -149,6 +149,8 @@ Turning to or from a page with an inline image uses a full refresh to reduce gho
 To try fast page turns, choose **Settings → Reading → Page refresh → Fast**. The first page gets a full redraw. Turn through eleven different pages with the default interval and look for ten fast turns followed by a full refresh. Check for shadows between lines. Hold the wheel centre or IO21 for about four seconds and release to redraw the current page and restart the count. Try a shorter interval if shadows accumulate. For smoother grayscale text, try Reduced flash.
 
 ## Storage and page turns
+
+The first visit to a chapter parses the EPUB and saves a [chapter cache](storage.md#parsed-chapters) on microSD. Returning to the chapter can reuse the text, formatting and section positions. Figures have a separate cache. No re-upload or card preparation is needed.
 
 Before removing the card, select **Sleep now** to finish pending saves and unmount the card. Power off the reader before swapping cards.
 

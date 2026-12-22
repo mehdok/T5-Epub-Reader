@@ -78,10 +78,42 @@ static size_t render(uint8_t *pixels, size_t start, const book_header_t *header)
     return layout_document_page(pixels,text,start,header,style,&active,image_for,orientation);
 }
 
+static void resolve_offsets(const rich_document_t *doc, unsigned index, epub_contents_t *toc)
+{
+    for (unsigned i = 0; toc && i < toc->count; ++i) {
+        epub_section_t *entry = &toc->entries[i];
+        if (entry->chapter != index || !*entry->fragment) continue;
+        entry->offset = UINT32_MAX;
+        for (unsigned j = 0; j < doc->anchor_count; ++j) {
+            if (!strcmp(entry->fragment, doc->anchors[j].name)) {
+                entry->offset = doc->anchors[j].offset;
+                break;
+            }
+        }
+    }
+}
+
 static esp_err_t read_pending(const char *path, unsigned index, epub_contents_t *toc)
 {
     START_STAGE();
+    epub_document_clear(&pending);
+    if (library_chapter_load(path, index, scratch, CHAPTER_BYTES, &pending)) {
+        resolve_offsets(&pending, index, toc);
+#ifdef ESP_PLATFORM
+        ESP_LOGI("perf", "chapter_cache=hit chapter=%u", index+1);
+#endif
+        END_STAGE("chapter");
+        return ESP_OK;
+    }
     esp_err_t err = epub_read_document(path,index,scratch,CHAPTER_BYTES,toc,&pending);
+    if (err == ESP_OK && pending.anchors_complete && pending.length) {
+        bool saved = library_chapter_save(path, index, scratch, &pending);
+#ifdef ESP_PLATFORM
+        ESP_LOGI("perf", "chapter_cache=%s chapter=%u", saved ? "stored" : "uncached", index+1);
+#else
+        (void)saved;
+#endif
+    }
     if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE)
         err = epub_read_indexed(path,index,scratch,CHAPTER_BYTES,toc);
     END_STAGE("chapter");
@@ -275,6 +307,11 @@ const epub_contents_t *app_reader_contents(void)
     if (!load_contents()) return NULL;
     // Resolve fragments only when the user requests the table of contents.
     if (resolved_chapter != chapter && !staged) {
+        if (active.anchors_complete) {
+            resolve_offsets(&active, chapter, contents);
+            resolved_chapter = chapter;
+            return contents;
+        }
         for (unsigned i = 0; i < contents->count; ++i) {
             const epub_section_t *entry = &contents->entries[i];
             if (entry->chapter == chapter && *entry->fragment) {

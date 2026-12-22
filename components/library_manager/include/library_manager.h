@@ -33,5 +33,12 @@ int library_search(const char *query, unsigned start);
 esp_err_t library_flush(void);
 esp_err_t library_contents_load(const char *path, epub_contents_t *out);
 
+// Read into an empty document. A miss leaves it empty. Only complete rich
+// extractions are persisted. The caller retains ownership on write failure.
+bool library_chapter_load(const char *book, unsigned chapter, char *text, size_t capacity,
+                          rich_document_t *doc);
+bool library_chapter_save(const char *book, unsigned chapter, const char *text,
+                          const rich_document_t *doc);
+
 // The caller frees the returned grayscale raster. Measurement may read only the header.
 uint8_t *library_figure(const char *book, rich_resource_t *item, bool paint);

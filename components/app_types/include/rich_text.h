@@ -27,11 +27,21 @@ typedef struct {
     bool image, measured;
 } rich_resource_t;
 
+enum { RICH_RUN_LIMIT = 16384, RICH_RESOURCE_LIMIT = 1024, RICH_ANCHOR_LIMIT = 2048 };
+
+typedef struct {
+    char name[96];
+    uint32_t offset;
+} rich_anchor_t;
+
 typedef struct {
     rich_run_t *runs;
     rich_resource_t *resources;
     unsigned count, resource_count;
     uint32_t length;
+    rich_anchor_t *anchors;
+    unsigned anchor_count;
+    bool anchors_complete;
 } rich_document_t;
 
 // A borrowed grayscale raster. Row-major, one byte per sample.

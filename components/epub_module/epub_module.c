@@ -333,12 +333,14 @@ static esp_err_t append_text(chapter_text_t *chapter, epub_span_t text, bool ent
 // now and advance past the actual separator once normalization is complete.
 static void capture_anchor(chapter_text_t *chapter, const epub_xml_event_t *event)
 {
-    if (!chapter->contents) return;
+    if (!chapter->contents && !chapter->rich) return;
     epub_span_t id = epub_xml_attr(event, "id");
     if (!id.size) id = epub_xml_attr(event, "xml:id");
     if (!id.size && epub_xml_name(event->name, "a")) id = epub_xml_attr(event, "name");
     char decoded[96];
     if (!id.size || epub_xml_unescape(id, decoded, sizeof(decoded)) != ESP_OK) return;
+    if (chapter->rich) rich_anchor(chapter->rich, decoded, chapter->used);
+    if (!chapter->contents) return;
     for (unsigned i = 0; i < chapter->contents->count; ++i) {
         epub_section_t *entry = &chapter->contents->entries[i];
         if (entry->chapter == chapter->index && entry->offset == UINT32_MAX &&
@@ -493,5 +495,12 @@ esp_err_t epub_read_document(const char *path, unsigned index, char *out, size_t
     }
     fclose(file);
     if (doc && result != ESP_OK) epub_document_clear(doc);
+    if (doc) {
+        for (unsigned i = 0; i < doc->anchor_count; ++i) {
+            uint32_t *offset = &doc->anchors[i].offset;
+            while (epub_xml_space(out[*offset])) ++*offset;
+            if (!out[*offset]) *offset = UINT32_MAX;
+        }
+    }
     return result;
 }
