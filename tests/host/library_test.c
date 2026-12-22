@@ -106,10 +106,12 @@ int main(int argc, char **argv)
     assert(!library_resume(BOOK_DIR "folder.epub") && !library_resume(BOOK_DIR "missing.epub"));
     assert(library_resume(path) && library_count()==1 && library_partial());
     assert(!strcmp(library_path(0),path));
+    assert(!library_cached_title(0) && !library_cached_title(1));
     assert(library_flush()==ESP_OK && access(CACHE_DIR "/library.idx",F_OK)!=0);
     assert(library_rescan() == ESP_OK && library_count()==2);
     library_book_t book;
     assert(library_get_book(0,&book) && !strcmp(book.title,"Wind & Sea"));
+    assert(!strcmp(library_cached_title(0),"Wind & Sea"));
     assert(!strcmp(book.author,"Ann Walker") && book.chapter==17 && lookups==1);
     assert(library_get_book(0,&book) && lookups==1);
     library_progress_changed(0);

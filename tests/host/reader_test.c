@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static unsigned reads;
+static unsigned reads, toc_loads;
 esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t capacity)
 {
     assert(!strcmp(path, "fixture"));
@@ -25,6 +25,7 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
 esp_err_t library_contents_load(const char *path, epub_contents_t *toc)
 {
     assert(!strcmp(path, "fixture"));
+    ++toc_loads;
     memset(toc, 0, sizeof(*toc));
     toc->count = 5;
     strcpy(toc->entries[0].label, "The shore");
@@ -151,7 +152,12 @@ int main(void)
     assert(app_reader_open("fixture", bookmark, defaults, PORTRAIT) == ESP_OK);
     app_reader_render(expected, 0);
     unsigned original = app_reader_page_number();
+    // The reading menu asks only for the current section. Opening Contents
+    // is the first operation that can read the index and resolve fragments.
+    before = reads;
+    assert(app_reader_section() == -1 && !toc_loads && reads == before);
     assert(app_reader_contents()->count == 5 && app_reader_section() == 0);
+    assert(toc_loads == 1 && reads == before + 1);
     before = reads;
     assert(app_reader_contents()->count == 5 && reads == before);
     assert(app_reader_stage_section(2) == ESP_ERR_NOT_FOUND);

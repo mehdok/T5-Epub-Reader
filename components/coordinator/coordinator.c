@@ -468,7 +468,8 @@ static void show_navigation(int64_t start, const char *notice)
     char *ext = strrchr(filename, '.');
     if (ext && !strcasecmp(ext, ".epub")) *ext = 0;
     for (char *p = filename; *p; ++p) if (*p == '_') *p = ' ';
-    const char *title = contents && *contents->title ? contents->title : filename;
+    const char *title = contents && *contents->title ? contents->title : library_cached_title(selected);
+    if (!title) title = filename;
     snprintf(section, sizeof(section), "Section %u", (unsigned)shown.chapter+1);
     if (pending_progress || pending_session) notice = "Could not save your place. Check the card.";
     memset(cached, 0, sizeof(cached));
@@ -769,7 +770,12 @@ static void handle_navigation(app_event_t e)
         begin_typography();
         show_settings(start, DISPLAY_AUTO);
         return;
-    } else contents_open(&nav, count);
+    } else if (nav.action == READ_CONTENTS) {
+        report_activity("Loading contents...", 0);
+        contents = app_reader_contents();
+        nav.marked = app_reader_section();
+        contents_open(&nav, contents ? contents->count : 0);
+    }
     show_navigation(start, NULL);
 }
 
@@ -814,14 +820,12 @@ static void handle(app_event_t e)
         }
         if (e.key == KEY_SELECT) {
             report_activity("Opening menu...", 0);
-            contents = app_reader_contents();
             nav = (reading_nav_t){.view = BOOK_MENU, .marked = app_reader_section()};
             show_navigation(e.accepted_us, NULL);
             return;
         }
         if (e.key == KEY_BACK) {
             if (!checkpoint()) {
-                contents = app_reader_contents();
                 nav = (reading_nav_t){.view = BOOK_MENU, .action = READ_LIBRARY, .marked = app_reader_section()};
                 show_navigation(e.accepted_us, NULL);
                 return;

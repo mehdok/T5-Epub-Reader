@@ -53,7 +53,8 @@
 - [x] Simplify the [reading header](docs/user-guide.md#reading-header) to On or Off and remove background page counting.
 - [x] Add delayed busy feedback, stage progress and timing logs.
 - [ ] Compare Auto and Off on the board when opening books, crossing an image-heavy chapter and changing settings. Check the header clears on cancel, input bursts and sleep. Record queue, panel and worker timing.
-- [ ] Reduce input delays during image prefetch and defer chapter fragment resolution when opening the reading menu.
+- [x] Defer chapter fragment resolution until the reader selects Table of contents.
+- [ ] Reduce input delays during image prefetch.
 
 ## 6. Rich EPUB reading
 

@@ -269,7 +269,7 @@ void app_reader_release_contents(void)
 const epub_contents_t *app_reader_contents(void)
 {
     if (!load_contents()) return NULL;
-    // Read headings only on menu entry. Page turns never have to build an index.
+    // Resolve fragments only when the user requests the table of contents.
     if (resolved_chapter != chapter && !staged) {
         for (unsigned i = 0; i < contents->count; ++i) {
             const epub_section_t *entry = &contents->entries[i];

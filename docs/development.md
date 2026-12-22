@@ -27,6 +27,10 @@ The coordinator checks for queued input before preparing each adjacent page. The
 - Stages taking at least 30 ms log separately. Look for `chapter_ms`, `image_ms`, `render_ms`, `paginate_ms`, `prefetch_ms` and storage timings. Some stages overlap or include others.
 - `display` reports `dispatch_us` from input acceptance to the start of final presentation and `panel_us` for presentation. `activity` reports when feedback started. Compare the same action with the indicator set to Auto and Off.
 
+## Reading menu latency
+
+Open a book with several headings in one chapter. Press the wheel before visiting Contents. Check that `Opening menu...` has no `chapter_ms` stage. Compare `dispatch_us` and `panel_us` separately. The transition still uses a full screen refresh. Select Table of contents and verify the current section marker, then go back and reopen Contents. The second visit in the same chapter should reuse the resolved headings.
+
 ## Checking partial refresh
 
 Start with the [page refresh controls](user-guide.md#regional-refresh). Menu highlights and book pages have separate settings.

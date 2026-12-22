@@ -28,6 +28,12 @@ unsigned library_count(void) { return count; }
 bool library_partial(void) { return partial; }
 const char *library_path(unsigned i) { return i < count ? books[i]->id.path : NULL; }
 
+const char *library_cached_title(unsigned i)
+{
+    if (i >= count || !books[i]->indexed || !*books[i]->meta.title) return NULL;
+    return books[i]->meta.title;
+}
+
 int library_find(const char *path)
 {
     if (!path) return -1;

@@ -21,6 +21,8 @@ void library_close(void);
 unsigned library_count(void);
 bool library_partial(void);
 const char *library_path(unsigned index);
+// Never reads the card. Returns NULL until a title is available in memory.
+const char *library_cached_title(unsigned index);
 int library_find(const char *path);
 bool library_get_book(unsigned index, library_book_t *out);
 bool library_get_cover(unsigned index, cover_bitmap_t *out);
