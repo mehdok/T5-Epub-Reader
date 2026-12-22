@@ -12,7 +12,7 @@ enum { ID_BYTES = BOOK_PATH_SIZE + 8, INDEX_BYTES = ID_BYTES + 160 + 96 + 1,
        TOC_BYTES = 160 + 96 + 4 + 1, CACHE_PATH = sizeof(CACHE_DIR) + 32 };
 
 _Static_assert(BOOK_PATH_SIZE == 280 && sizeof(((epub_metadata_t *)0)->title) == 160 &&
-               sizeof(((epub_metadata_t *)0)->author) == 96 && COVER_BYTES == 2352 &&
+               sizeof(((epub_metadata_t *)0)->author) == 96 && COVER_BYTES == 24300 &&
                sizeof(((epub_contents_t *)0)->title) == 160 &&
                sizeof(((epub_section_t *)0)->label) == 160 &&
                sizeof(((epub_section_t *)0)->fragment) == 96, "Update cache format version");
@@ -175,7 +175,7 @@ bool cache_cover_read(const book_id_t *id, cover_bitmap_t *out)
     asset_path(path, CACHE_DIR "/covers", id);
     FILE *f = fopen(path, "rb");
     if (!f) return false;
-    bool ok = asset_header(f, id, "IMG\1", false) && read_block(f, out->pixels, COVER_BYTES) &&
+    bool ok = asset_header(f, id, "IMG\2", false) && read_block(f, out->pixels, COVER_BYTES) &&
               fgetc(f) == EOF && !ferror(f);
     fclose(f);
     return ok;
@@ -186,7 +186,7 @@ void cache_cover_write(const book_id_t *id, const cover_bitmap_t *cover)
     char path[CACHE_PATH];
     asset_path(path, CACHE_DIR "/covers", id);
     FILE *f = begin(CACHE_DIR "/covers");
-    if (f) finish(f, path, asset_header(f, id, "IMG\1", true) && write_block(f, cover->pixels, COVER_BYTES));
+    if (f) finish(f, path, asset_header(f, id, "IMG\2", true) && write_block(f, cover->pixels, COVER_BYTES));
 }
 
 static bool toc_data(FILE *f, epub_contents_t *toc, bool writing)

@@ -420,14 +420,12 @@ static void clipped(uint8_t *p, const char *text, int x, int baseline, int width
     draw_line(p, line, x, baseline);
 }
 
-static void book_name(uint8_t *p, const char *name, int baseline)
+static void book_name(char title[280], const char *name)
 {
-    char title[280];
-    snprintf(title, sizeof(title), "%s", name);
+    snprintf(title, 280, "%s", name);
     char *ext = strrchr(title, '.');
     if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
     for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
-    clipped(p, title, 113, baseline, 350);
 }
 
 static void heading(uint8_t *p, const char *title)
@@ -440,18 +438,36 @@ static void heading(uint8_t *p, const char *title)
     }
 }
 
-// Diffuse quantization error within the thumbnail only. The subsequent
-// Fast-mode threshold leaves these black and white pixels unchanged.
-static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int top, bool mono)
+enum { LIST_WIDTH = 56, LIST_HEIGHT = 84 };
+
+static int cover_pixel(const cover_bitmap_t *cover, int x, int y)
 {
+    unsigned pair = cover->pixels[(y*COVER_WIDTH+x)/2];
+    return (x & 1) ? pair & 15 : pair >> 4;
+}
+
+// Average the larger cached cover before dithering at list resolution.
+static int list_pixel(const cover_bitmap_t *cover, int x, int y)
+{
+    int sum = 0, count = 0;
+    for (int j = y*COVER_HEIGHT/LIST_HEIGHT; j < (y+1)*COVER_HEIGHT/LIST_HEIGHT; ++j)
+        for (int i = x*COVER_WIDTH/LIST_WIDTH; i < (x+1)*COVER_WIDTH/LIST_WIDTH; ++i) {
+            sum += cover_pixel(cover, i, j);
+            ++count;
+        }
+    return (sum + count/2)/count;
+}
+
+static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int left, int top, bool grid, bool mono)
+{
+    int width = grid ? COVER_WIDTH : LIST_WIDTH, height = grid ? COVER_HEIGHT : LIST_HEIGHT;
     int16_t errors[2][COVER_WIDTH+2] = {0};
-    for (int y = 0; y < COVER_HEIGHT; ++y) {
+    for (int y = 0; y < height; ++y) {
         int16_t *row = errors[y%2]+1, *next = errors[1-y%2]+1;
         if (mono) memset(next, 0, COVER_WIDTH*sizeof(*next));
         int step = y%2 ? -1 : 1;
-        for (int x = step > 0 ? 0 : COVER_WIDTH-1; x >= 0 && x < COVER_WIDTH; x += step) {
-            unsigned pair = cover->pixels[(y*COVER_WIDTH+x)/2];
-            int shade = (x & 1) ? pair & 15 : pair >> 4;
+        for (int x = step > 0 ? 0 : width-1; x >= 0 && x < width; x += step) {
+            int shade = grid ? cover_pixel(cover, x, y) : list_pixel(cover, x, y);
             if (mono) {
                 int value = shade*17 + row[x]/16;
                 shade = value >= 128 ? 15 : 0;
@@ -461,8 +477,125 @@ static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int top, bool
                 next[x] += 5*error;
                 next[x+step] += error;
             }
-            set_gray(page, 43+x, top+y, shade);
+            set_gray(page, left+x, top+y, shade);
         }
+    }
+}
+
+static const font_t *const small = &faces[0][0];
+
+static void frame(uint8_t *p, int x, int y, int w, int h, int thickness)
+{
+    ink(p, x, y, w, thickness);
+    ink(p, x, y+h-thickness, w, thickness);
+    ink(p, x, y, thickness, h);
+    ink(p, x+w-thickness, y, thickness, h);
+}
+
+static void grid_label(uint8_t *page, const char *text, int cx, int baseline, int width, bool bold)
+{
+    line_t line = measure_font(text, width, small);
+    if (*line.next) {
+        line_t dots = measure_font("...", width, small);
+        line = measure_font(text, width-dots.width, small);
+        if (line.end > line.start && line.end[-1] == ',') {
+            --line.end;
+            line.width -= measure_font(",", width, small).width;
+        }
+        line.width += dots.width;
+        draw_font(page, dots, cx-line.width/2+line.width-dots.width, baseline, small, bold);
+    }
+    draw_font(page, line, cx-line.width/2, baseline, small, bold);
+}
+
+static void placeholder(uint8_t *page, int i, int x, int y, const char *title, const char *author_name)
+{
+    frame(page, x, y, 180, 270, 2);
+    frame(page, x+7, y+7, 166, 256, 1);
+    for (int j = 0; j < 5; j++) {
+        int d = 8+9*j;
+        frame(page, x+90-d/2, y+55-d/2, d, d, 2);
+    }
+    const char *text = title;
+    for (int row = 0; row < 3 && *text; row++) {
+        line_t line = measure_font(text, 158, small);
+        draw_font(page, line, x+90-line.width/2, y+122+row*27, small, true);
+        text = line.next;
+    }
+    ink(page, x+69, y+196, 42, 2);
+    line_t author = measure_font(author_name, 154, small);
+    draw_font(page, author, x+90-author.width/2, y+(*author.next ? 222 : 236), small, false);
+    if (*author.next) grid_label(page, author.next, x+90, y+248, 154, false);
+    if (i%2) highlight(page, x, y, 180, 270);
+}
+
+static void grid_tile(uint8_t *page, const library_layout_t *v, unsigned i)
+{
+    int cx = 148+244*(i%2), x = cx-90, y = 116+356*(i/2);
+    char title[280], progress[32] = "New";
+    if (v->titles[i] && *v->titles[i]) {
+        snprintf(title, sizeof(title), "%s", v->titles[i]);
+        char *subtitle = strstr(title, " / ");
+        if (subtitle && subtitle != title) *subtitle = 0;
+    } else book_name(title, v->names[i]);
+    const char *author_name = v->authors[i] ? v->authors[i] : "";
+    if (v->chapters[i]) snprintf(progress, sizeof(progress), "Ch. %u", v->chapters[i]);
+    if (v->covers[i]) {
+        draw_cover(page, v->covers[i], x, y, true, v->monochrome_covers);
+        frame(page, x-1, y-1, 182, 272, 1);
+    } else placeholder(page, i, x, y, title, author_name);
+    if (v->focus == i) frame(page, x-10, y-10, 200, 290, 5);
+    if (v->total-v->first > 2) {
+        grid_label(page, title, cx, y+310, 226, true);
+        if (!v->hide_progress) grid_label(page, progress, cx, y+338, 220, false);
+        return;
+    }
+    const char *text = title;
+    for (int j = 0; j < 4 && *text; ++j) {
+        line_t line = measure_font(text, 222, small);
+        draw_font(page, line, cx-line.width/2, y+320+30*j, small, true);
+        text = line.next;
+    }
+    if (*text) grid_label(page, text, cx, y+440, 222, true);
+    ink(page, cx-28, y+477, 56, 2);
+    line_t author = measure_font(author_name, 224, small);
+    draw_font(page, author, cx-author.width/2, y+524, small, false);
+    if (*author.next) {
+        author = measure_font(author.next, 224, small);
+        draw_font(page, author, cx-author.width/2, y+554, small, false);
+        if (*author.next) grid_label(page, author.next, cx, y+584, 224, false);
+    }
+    if (!v->hide_progress) grid_label(page, progress, cx, y+641, 220, false);
+}
+
+static void library_grid(uint8_t *page, const library_layout_t *v)
+{
+    char status[40];
+    if (v->partial) strcpy(status, "Partial list");
+    else if (v->total > LIBRARY_GRID)
+        snprintf(status, sizeof(status), "%u / %u", v->first/LIBRARY_GRID+1,
+                 (v->total+LIBRARY_GRID-1)/LIBRARY_GRID);
+    else snprintf(status, sizeof(status), "%u book%s", v->total, v->total == 1 ? "" : "s");
+    grid_label(page, status, 362, 70, 180, false);
+    ink(page, MARGIN, 91, TEXT_WIDTH, 3);
+    for (unsigned i = 0; i < LIBRARY_GRID && v->first+i < v->total; ++i)
+        grid_tile(page, v, i);
+    ink(page, MARGIN, 835, TEXT_WIDTH, 2);
+    bool multiple = v->total > LIBRARY_GRID;
+    int tool_y = multiple ? 904 : 844;
+    const char *tools[] = {"Wi-Fi", "Settings", "Rescan"};
+    for (unsigned i = 0; i < 3; ++i) {
+        centered(page, tools[i], 110+160*i, tool_y+37);
+        if (v->focus == LIB_WIFI+i) frame(page, 36+160*i, tool_y, 148, 54, 4);
+    }
+    ink(page, MARGIN, multiple ? 898 : 908, TEXT_WIDTH, 1);
+    if (!multiple) {
+        grid_label(page, "Up / Down     Press to select", 270, 944, TEXT_WIDTH, false);
+    } else {
+        if (v->first) grid_label(page, "< Previous", 142, 876, 216, false);
+        if (v->first+LIBRARY_GRID < v->total) grid_label(page, "Next >", 398, 876, 216, false);
+        if (v->focus == LIB_PREVIOUS || v->focus == LIB_NEXT)
+            frame(page, v->focus == LIB_PREVIOUS ? MARGIN : 290, 842, 216, 50, 3);
     }
 }
 
@@ -470,6 +603,10 @@ void layout_library(uint8_t *p, const library_layout_t *v)
 {
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
     heading(p, "Library");
+    if (v->grid && v->total) {
+        library_grid(p, v);
+        return;
+    }
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     char label[48];
     if (v->missing) strcpy(label, "microSD unavailable");
@@ -489,9 +626,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     }
     for (unsigned i = 0; i < LIBRARY_ROWS && v->first + i < v->total; ++i) {
         int y = 166 + 112 * i;
-        if (v->covers[i]) {
-            draw_cover(p, v->covers[i], y+13, v->monochrome_covers);
-        } else {
+        if (!v->covers[i]) {
             // A plain book spine for missing or unsupported covers.
             ink(p, 51, y + 31, 33, 3);
             ink(p, 51, y + 31, 3, 48);
@@ -501,8 +636,14 @@ void layout_library(uint8_t *p, const library_layout_t *v)
             ink(p, 51, y + 77, 33, 3);
         }
         if (v->titles[i] && *v->titles[i]) clipped(p, v->titles[i], 113, y+45, 350);
-        else book_name(p, v->names[i], y+45);
-        if (v->authors[i] && *v->authors[i]) {
+        else {
+            char title[280];
+            book_name(title, v->names[i]);
+            clipped(p, title, 113, y+45, 350);
+        }
+        if (v->hide_progress) {
+            if (v->authors[i]) clipped(p, v->authors[i], 113, y+85, 350);
+        } else if (v->authors[i] && *v->authors[i]) {
             if (v->chapters[i]) snprintf(label, sizeof(label), "Ch. %u", v->chapters[i]);
             else strcpy(label, "New");
             line_t progress = measure_line(label, 155);
@@ -518,7 +659,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
         if (v->focus == i) {
             highlight(p, MARGIN, y, TEXT_WIDTH, 110);
             // Keep the artwork unchanged when the selection moves.
-            if (v->covers[i]) highlight(p, 43, y+12, COVER_WIDTH, COVER_HEIGHT+2);
+            if (v->covers[i]) highlight(p, 43, y+12, LIST_WIDTH, LIST_HEIGHT+2);
         }
         ink(p, MARGIN, y + 110, TEXT_WIDTH, 1);
     }
@@ -535,6 +676,10 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     }
     ink(p, MARGIN, 892, TEXT_WIDTH, 2);
     centered(p, "Up / Down     Press to select", 270, 940);
+    // Only the moving highlight needs black and white transitions.
+    if (v->fast) layout_monochrome(p);
+    for (unsigned i = 0; i < LIBRARY_ROWS && v->first+i < v->total; ++i)
+        if (v->covers[i]) draw_cover(p, v->covers[i], 43, 179+112*i, false, v->monochrome_covers);
 }
 
 static void settings_row(uint8_t *p, int y, const char *name, const char *value, bool selected)
@@ -592,7 +737,12 @@ void layout_settings(uint8_t *p, const settings_layout_t *view)
             settings_row(p, y, labels[i], view->values[i] ? view->values[i] : ">", i == view->focus);
             y += 50;
         }
-        settings_text(p, view->help, 838, 878);
+        const char *help = view->help;
+        for (int baseline = 837; *help && baseline <= 870; baseline += 32) {
+            line_t line = measure_font(help, TEXT_WIDTH, small);
+            draw_font(p, line, MARGIN, baseline, small, false);
+            help = line.next;
+        }
     }
     ink(p, MARGIN, 898, TEXT_WIDTH, 2);
     centered(p, !view->confirming && view->values[view->focus] ?

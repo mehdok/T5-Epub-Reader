@@ -9,8 +9,6 @@ typedef struct {
     unsigned chapter;
 } library_book_t;
 
-
-
 // Single owner. Mount before scanning and close before swapping cards.
 // Borrowed strings remain valid until the next scan or close.
 esp_err_t library_rescan(void);

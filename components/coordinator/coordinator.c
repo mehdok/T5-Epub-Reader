@@ -107,7 +107,7 @@ static display_options_t display_options(display_action_t action)
 // Only menu slot 0 is disposable. Book pages already use the selected ink.
 static esp_err_t present_menu(display_view_t view, int64_t start, display_options_t options)
 {
-    if (options.limit && options.mode == PARTIAL_FAST)
+    if (view != DISPLAY_LIBRARY && options.limit && options.mode == PARTIAL_FAST)
         layout_monochrome(display_manager_slot(0));
     display_manager_submit_view(0, start, view, options);
     return display_manager_wait();
@@ -121,33 +121,72 @@ static void message(const char *text, const char *footer, int64_t start)
     ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
 }
 
+static unsigned library_slots(void)
+{
+    return session.library.grid ? LIBRARY_GRID : LIBRARY_ROWS;
+}
+
+static library_order_t applied_order;
+static unsigned applied_slots;
+
+// Sorting rearranges pointers. Keep the same book selected across order changes.
+static void apply_library_preferences(void)
+{
+    if (applied_order == session.library.order && applied_slots == library_slots()) return;
+    if (applied_order != session.library.order) {
+        const char *path = library_path(selected);
+        library_sort(session.library.order);
+        int found = library_find(path);
+        if (found >= 0) selected = (unsigned)found;
+        applied_order = session.library.order;
+    }
+    applied_slots = library_slots();
+    cover_first = UINT32_MAX;
+    unsigned first = selected - selected % applied_slots;
+    if (focus < LIBRARY_ROWS || !library_available(focus, first, library_count(), applied_slots))
+        focus = library_count() ? selected % applied_slots : LIB_WIFI;
+}
+
+static esp_err_t scan_catalog(void)
+{
+    esp_err_t err = library_rescan();
+    if (session.library.order != LIBRARY_FILENAME) library_sort(session.library.order);
+    applied_order = session.library.order;
+    applied_slots = library_slots();
+    cover_first = UINT32_MAX;
+    return err;
+}
+
 static void finish_deferred_scan(void)
 {
     if (!deferred_scan) return;
     deferred_scan = false;
-    esp_err_t err = library_rescan();
+    esp_err_t err = scan_catalog();
     if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
     int found = library_find(session.path);
     selected = found < 0 ? 0 : (unsigned)found;
-    focus = library_count() ? selected % LIBRARY_ROWS : LIB_RESCAN;
+    focus = library_count() ? selected % library_slots() : LIB_RESCAN;
 }
 
 static void show_library(int64_t start)
 {
     finish_deferred_scan();
+    apply_library_preferences();
     reading = false;
     nav.view = BOOK_PAGE;
     contents = NULL;
     app_reader_release_contents();
     memset(cached, 0, sizeof(cached));
-    unsigned first = selected - selected % LIBRARY_ROWS;
+    unsigned first = selected - selected % library_slots();
     display_options_t options = display_options(DISPLAY_AUTO);
     library_layout_t view = {
-        .monochrome_covers = options.limit && options.mode == PARTIAL_FAST,
+        .grid = session.library.grid, .hide_progress = session.library.hide_progress,
+        .monochrome_covers = session.library.dither,
+        .fast = options.limit && options.mode == PARTIAL_FAST,
         .first = first, .total = library_count(), .focus = focus,
         .missing = missing_card, .partial = library_partial(),
     };
-    for (unsigned row = 0; row < LIBRARY_ROWS && first + row < view.total; ++row) {
+    for (unsigned row = 0; row < library_slots() && first + row < view.total; ++row) {
         library_book_t book;
         if (!library_get_book(first + row, &book)) continue;
         view.names[row] = book.path + strlen(BOOK_DIR);
@@ -158,6 +197,9 @@ static void show_library(int64_t start)
             cover_valid[row] = library_get_cover(first + row, &covers[row]);
         if (covers && cover_valid[row]) view.covers[row] = &covers[row];
     }
+    // A changed set of covers needs a grayscale redraw. Within a page only
+    // the selection changes, so the existing Fast refresh path remains eligible.
+    if (cover_first != first) options.limit = 0;
     cover_first = first;
     flush_pending = true;
     layout_library(display_manager_slot(0), &view);
@@ -219,7 +261,7 @@ static void present_page(int direction, int64_t start)
 
 static bool open_selected(int64_t start)
 {
-    focus = selected % LIBRARY_ROWS;
+    focus = selected % library_slots();
     const char *path = library_path(selected);
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
@@ -237,24 +279,26 @@ static void scan(int64_t start, bool boot)
     selected = 0;
     cover_first = UINT32_MAX;
     library_close();
+    applied_order = LIBRARY_FILENAME;
     esp_err_t err = storage_mount();
     missing_card = err != ESP_OK;
     session = settings_load_session();
+    applied_slots = library_slots();
     pending_session = pending_progress = false;
     bool wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
     deferred_scan = boot && !missing_card && session.reading && (wake || session.resume_on_boot)
                     && library_resume(session.path);
     if (deferred_scan && open_selected(start)) return;
     deferred_scan = false;
-    if (!missing_card) err = library_rescan();
+    if (!missing_card) err = scan_catalog();
     if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
     ESP_LOGI(TAG, "Library: %u books%s, scan %lld us", library_count(),
              library_partial() ? " (partial)" : "", (long long)(esp_timer_get_time() - start));
     int found = library_find(session.path);
     if (found >= 0) selected = (unsigned)found;
-    unsigned first = selected - selected % LIBRARY_ROWS;
-    if (!boot || !wake || focus < LIBRARY_ROWS || !library_available(focus, first, library_count()))
-        focus = library_count() ? selected % LIBRARY_ROWS : (missing_card ? LIB_RESCAN : LIB_WIFI);
+    unsigned first = selected - selected % library_slots();
+    if (!boot || !wake || focus < LIBRARY_ROWS || !library_available(focus, first, library_count(), library_slots()))
+        focus = library_count() ? selected % library_slots() : (missing_card ? LIB_RESCAN : LIB_WIFI);
     show_library(start);
 }
 
@@ -305,7 +349,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     if (controls.option == OPT_MODE && session.menu_refresh == MENU_REDUCED)
         view.help = "One local cleaning cycle. Less flashing may leave shadows.";
     if (controls.option == OPT_MODE && session.menu_refresh == MENU_FAST)
-        view.help = "Experimental black and white menus. Shadows may build up.";
+        view.help = "Fast updates can leave shadows. Covers keep their shading.";
     if (controls.option == OPT_MODE && !options.limit)
         view.help = "Clear the whole screen on every menu change.";
     if (controls.library) {
@@ -664,16 +708,17 @@ static void handle(app_event_t e)
             contents = NULL;
             app_reader_release_contents();
             finish_deferred_scan();
+            apply_library_preferences();
             message("Cannot read the next section.\nCheck the card or try a different book.",
                     esp_err_to_name(err), e.accepted_us);
         }
         return;
     }
-    unsigned first = selected - selected % LIBRARY_ROWS;
+    unsigned first = selected - selected % library_slots();
     if (e.key == KEY_BACK || (e.key == KEY_SELECT && focus == LIB_RESCAN)) {
         scan(e.accepted_us, false);
     } else if (e.key != KEY_SELECT) {
-        focus = library_move(focus, first, library_count(), delta);
+        focus = library_move(focus, first, library_count(), library_slots(), delta);
         if (focus < LIBRARY_ROWS) selected = first + focus;
         show_library(e.accepted_us);
     } else if (focus == LIB_WIFI) {
@@ -681,7 +726,7 @@ static void handle(app_event_t e)
     } else if (focus == LIB_SETTINGS) {
         open_settings(e.accepted_us);
     } else if (focus == LIB_NEXT || focus == LIB_PREVIOUS) {
-        selected = focus == LIB_NEXT ? first + LIBRARY_ROWS : first - LIBRARY_ROWS;
+        selected = focus == LIB_NEXT ? first + library_slots() : first - library_slots();
         focus = 0;
         show_library(e.accepted_us);
     } else if (selected < library_count() && !open_selected(e.accepted_us)) {

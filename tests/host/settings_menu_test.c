@@ -109,5 +109,11 @@ int main(void)
     v.start_selected = true;
     layout_settings(other, &v);
     assert(memcmp(page, other, sizeof(page)));
+    v = (settings_layout_t){.library = true, .focus = LIB_VIEW, .help = "Library settings",
+        .values = {"Grid", "Grayscale", "Filename", "On"}};
+    layout_settings(page, &v);
+    v.focus = LIB_QUALITY;
+    layout_settings(other, &v);
+    assert(memcmp(page, other, sizeof(page)));
     puts("Settings navigation, refresh choices, layout and cleaning confirmation passed");
 }

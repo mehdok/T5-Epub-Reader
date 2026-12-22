@@ -4,13 +4,13 @@
 #include "cover_bitmap.h"
 
 enum {
-    LIBRARY_ROWS = 5,
+    LIBRARY_GRID = 4, LIBRARY_ROWS = 5,
     LIB_PREVIOUS = LIBRARY_ROWS, LIB_NEXT, LIB_WIFI, LIB_SETTINGS, LIB_RESCAN, LIB_END
 };
 
 typedef struct {
     unsigned first, total, focus;
-    bool missing, partial, monochrome_covers;
+    bool missing, partial, monochrome_covers, grid, hide_progress, fast;
     const char *names[LIBRARY_ROWS];
     const char *titles[LIBRARY_ROWS], *authors[LIBRARY_ROWS];
     const cover_bitmap_t *covers[LIBRARY_ROWS];

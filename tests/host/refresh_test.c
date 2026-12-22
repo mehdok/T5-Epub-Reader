@@ -109,8 +109,8 @@ static void test_fast(void)
     layout_library(page, &view);
     layout_monochrome(page);
     unsigned white = 0;
-    for (int x = 43; x < 43+COVER_WIDTH; ++x)
-        for (int y = 179; y < 179+COVER_HEIGHT; ++y) {
+    for (int x = 43; x < 43+56; ++x)
+        for (int y = 179; y < 179+84; ++y) {
             unsigned pixel = x*LAYOUT_NATIVE_WIDTH + LAYOUT_NATIVE_WIDTH-1-y;
             white += ((page[pixel/2] >> (4*(pixel%2))) & 15) == 15;
         }
@@ -198,13 +198,47 @@ static void test_book(void)
     puts("Book refresh modes, wake, cleanup and transfer recovery passed");
 }
 
+static void test_library_covers(void)
+{
+    static cover_bitmap_t art;
+    memset(art.pixels, 0x37, COVER_BYTES);
+    display_options_t fast = {.limit=10, .mode=PARTIAL_FAST};
+    for (int grid = 0; grid <= 1; ++grid) {
+        library_layout_t view = {
+            .total=9, .first=grid ? 4 : 0, .grid=grid, .fast=true, .chapters={5},
+            .names={"A.epub","B.epub","C.epub","D.epub","E.epub"}, .covers={&art}
+        };
+        state = (refresh_state_t){.previous=history};
+        record = (refresh_record_t){0};
+        unsigned slots = grid ? LIBRARY_GRID : LIBRARY_ROWS;
+        do {
+            layout_library(page, &view);
+            unsigned pos = grid ? 58*960+959-116 : 43*960+959-179;
+            unsigned shade = (page[pos/2] >> (4*(pos%2))) & 15;
+            assert(shade > 0 && shade < 15);
+            assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
+            assert(state.action == (view.focus ? REFRESH_FAST : REFRESH_FULL));
+            view.focus = library_move(view.focus, view.first, view.total, slots, 1);
+        } while (view.focus);
+        view.hide_progress = true;
+        layout_library(page, &view);
+        view.chapters[0] = 123;
+        layout_library(history, &view);
+        assert(!memcmp(page, history, sizeof(page)));
+        view.hide_progress = false;
+        layout_library(history, &view);
+        assert(memcmp(page, history, sizeof(page)));
+    }
+    puts("Grid and list selection preserve grayscale covers during Fast refresh");
+}
+
 int main(void)
 {
     library_layout_t view = {.total = 2, .names = {"Book_A.EPUB", "Book B.epub"}, .chapters = {1}};
     layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
     show(DISPLAY_LIBRARY, 10, REFRESH_SKIP);
-    view.focus = library_move(0, 0, 2, 1);
+    view.focus = library_move(0, 0, 2, LIBRARY_ROWS, 1);
     assert(view.focus == 1);
     layout_library(page, &view);
     show(DISPLAY_LIBRARY, 10, REFRESH_REGION);
@@ -282,21 +316,26 @@ int main(void)
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
     page[0] ^= 1;
     show(DISPLAY_LIBRARY, 10, REFRESH_FULL);
-    assert(library_move(0, 0, 2, -1) == LIB_RESCAN);
-    assert(library_move(1, 0, 2, 1) == LIB_WIFI);
-    assert(library_move(LIB_RESCAN, 0, 0, 1) == LIB_WIFI);
-    assert(library_move(4, 0, 12, 1) == LIB_NEXT);
-    assert(library_move(1, 10, 12, 1) == LIB_PREVIOUS);
-    assert(library_move(LIB_PREVIOUS, 10, 12, 1) == LIB_WIFI);
-    for (unsigned count = 0; count <= 64; ++count) {
-        for (unsigned first = 0; first < (count ? count : 1); first += LIBRARY_ROWS) {
-            for (unsigned item = 0; item < LIB_END; ++item) {
-                if (!library_available(item, first, count)) continue;
-                unsigned next = library_move(item, first, count, 1);
-                assert(library_move(next, first, count, -1) == item);
+    assert(library_move(0, 0, 2, LIBRARY_ROWS, -1) == LIB_RESCAN);
+    assert(library_move(1, 0, 2, LIBRARY_ROWS, 1) == LIB_WIFI);
+    assert(library_move(LIB_RESCAN, 0, 0, LIBRARY_ROWS, 1) == LIB_WIFI);
+    assert(library_move(4, 0, 12, LIBRARY_ROWS, 1) == LIB_NEXT);
+    assert(library_move(1, 10, 12, LIBRARY_ROWS, 1) == LIB_PREVIOUS);
+    assert(library_move(LIB_PREVIOUS, 10, 12, LIBRARY_ROWS, 1) == LIB_WIFI);
+    for (unsigned slots = LIBRARY_GRID; slots <= LIBRARY_ROWS; ++slots) {
+        for (unsigned count = 0; count <= 66; ++count) {
+            for (unsigned first = 0; first < (count ? count : 1); first += slots) {
+                for (unsigned item = 0; item < LIB_END; ++item) {
+                    if (!library_available(item, first, count, slots)) continue;
+                    unsigned next = library_move(item, first, count, slots, 1);
+                    assert(library_move(next, first, count, slots, -1) == item);
+                }
             }
         }
     }
+    assert(library_move(3, 0, 5, LIBRARY_GRID, 1) == LIB_NEXT);
+    assert(library_move(0, 4, 5, LIBRARY_GRID, 1) == LIB_PREVIOUS);
+    assert(library_move(LIB_PREVIOUS, 4, 5, LIBRARY_GRID, 1) == LIB_WIFI);
     view = (library_layout_t){.missing=true, .focus=LIB_RESCAN};
     layout_library(page, &view);
     view.missing = false;
@@ -308,6 +347,7 @@ int main(void)
     layout_library(page, &view);
     test_fast();
     test_book();
+    test_library_covers();
     puts("Library navigation and rendering passed");
     puts("Regional refresh, battery, wake, cleanup and recovery passed");
 }
