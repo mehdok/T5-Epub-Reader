@@ -141,7 +141,9 @@ static void show_library(int64_t start)
     app_reader_release_contents();
     memset(cached, 0, sizeof(cached));
     unsigned first = selected - selected % LIBRARY_ROWS;
+    display_options_t options = display_options(DISPLAY_AUTO);
     library_layout_t view = {
+        .monochrome_covers = options.limit && options.mode == PARTIAL_FAST,
         .first = first, .total = library_count(), .focus = focus,
         .missing = missing_card, .partial = library_partial(),
     };
@@ -159,7 +161,7 @@ static void show_library(int64_t start)
     cover_first = first;
     flush_pending = true;
     layout_library(display_manager_slot(0), &view);
-    esp_err_t result = present_menu(DISPLAY_LIBRARY, start, display_options(DISPLAY_AUTO));
+    esp_err_t result = present_menu(DISPLAY_LIBRARY, start, options);
     ESP_ERROR_CHECK_WITHOUT_ABORT(result);
     if (result == ESP_OK) remember_view();
 }

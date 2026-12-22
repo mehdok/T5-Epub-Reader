@@ -10,7 +10,7 @@ enum {
 
 typedef struct {
     unsigned first, total, focus;
-    bool missing, partial;
+    bool missing, partial, monochrome_covers;
     const char *names[LIBRARY_ROWS];
     const char *titles[LIBRARY_ROWS], *authors[LIBRARY_ROWS];
     const cover_bitmap_t *covers[LIBRARY_ROWS];

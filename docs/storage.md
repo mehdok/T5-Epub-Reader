@@ -55,7 +55,9 @@ See [cache.c](../components/library_manager/cache.c) for the serializer. Integer
 | `covers/<key>.bin` | 296-byte header with `IMG`, version, identity and CRC. A 2,352-byte bitmap plus CRC follows. Each of 84 rows has 56 grayscale pixels packed two per byte, left pixel in the high nibble. |
 | `toc/<key>.bin` | 296-byte header with `TOC`, version, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
 
-Cover decoding uses the [vendored C decoder](../components/library_manager/third_party/README.md) for JPEG and PNG up to 2 MiB encoded, 4,096 pixels on either side and 2.2 million pixels total. Decoding also needs enough free PSRAM. Unsupported or oversized artwork falls back to the book icon.
+Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 56 × 84 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values directly into thumbnail bins. JPEG and other PNG formats use the [vendored C decoder](../components/library_manager/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon.
+
+The cache stores 16 shades of gray. Fast menu refresh applies Floyd–Steinberg dithering to each thumbnail before converting the rest of the menu to black and white. Switching modes reuses the same cache. A failed decode leaves no thumbnail file, so the reader retries when the library reloads.
 
 ### Recovery and maintenance
 

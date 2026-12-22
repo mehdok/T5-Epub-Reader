@@ -440,6 +440,32 @@ static void heading(uint8_t *p, const char *title)
     }
 }
 
+// Diffuse quantization error within the thumbnail only. The subsequent
+// Fast-mode threshold leaves these black and white pixels unchanged.
+static void draw_cover(uint8_t *page, const cover_bitmap_t *cover, int top, bool mono)
+{
+    int16_t errors[2][COVER_WIDTH+2] = {0};
+    for (int y = 0; y < COVER_HEIGHT; ++y) {
+        int16_t *row = errors[y%2]+1, *next = errors[1-y%2]+1;
+        if (mono) memset(next, 0, COVER_WIDTH*sizeof(*next));
+        int step = y%2 ? -1 : 1;
+        for (int x = step > 0 ? 0 : COVER_WIDTH-1; x >= 0 && x < COVER_WIDTH; x += step) {
+            unsigned pair = cover->pixels[(y*COVER_WIDTH+x)/2];
+            int shade = (x & 1) ? pair & 15 : pair >> 4;
+            if (mono) {
+                int value = shade*17 + row[x]/16;
+                shade = value >= 128 ? 15 : 0;
+                int error = value - shade*17;
+                row[x+step] += 7*error;
+                next[x-step] += 3*error;
+                next[x] += 5*error;
+                next[x+step] += error;
+            }
+            set_gray(page, 43+x, top+y, shade);
+        }
+    }
+}
+
 void layout_library(uint8_t *p, const library_layout_t *v)
 {
     memset(p, 0xff, LAYOUT_PAGE_BYTES);
@@ -464,12 +490,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     for (unsigned i = 0; i < LIBRARY_ROWS && v->first + i < v->total; ++i) {
         int y = 166 + 112 * i;
         if (v->covers[i]) {
-            for (int row = 0; row < COVER_HEIGHT; ++row) {
-                for (int x = 0; x < COVER_WIDTH; ++x) {
-                    unsigned pair = v->covers[i]->pixels[(row*COVER_WIDTH+x)/2];
-                    set_gray(p, 43+x, y+13+row, (x & 1) ? pair & 15 : pair >> 4);
-                }
-            }
+            draw_cover(p, v->covers[i], y+13, v->monochrome_covers);
         } else {
             // A plain book spine for missing or unsupported covers.
             ink(p, 51, y + 31, 33, 3);

@@ -104,7 +104,17 @@ static void test_fast(void)
     layout_library(page, &view);
     assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
     assert(state.action == REFRESH_FULL);
+    view.monochrome_covers = true;
+    memset(art.pixels, 0x33, sizeof(art.pixels));
+    layout_library(page, &view);
     layout_monochrome(page);
+    unsigned white = 0;
+    for (int x = 43; x < 43+COVER_WIDTH; ++x)
+        for (int y = 179; y < 179+COVER_HEIGHT; ++y) {
+            unsigned pixel = x*LAYOUT_NATIVE_WIDTH + LAYOUT_NATIVE_WIDTH-1-y;
+            white += ((page[pixel/2] >> (4*(pixel%2))) & 15) == 15;
+        }
+    assert(white > 750 && white < 1100);
     assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
     assert(state.action == REFRESH_REGION && last_cycles == 1 && fast_calls == 0);
     view.focus = 1;
