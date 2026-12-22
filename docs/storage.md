@@ -1,6 +1,6 @@
 # microSD storage and library capacity
 
-The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itself to find `books` and `reader`. **Back up both directories** if you want to keep your books, positions and preferences. Only the proposed cache is disposable.
+The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itself to find `books` and `reader`. **Back up both directories** if you want to keep your books, positions and preferences. The generated `reader/cache/` directory is disposable.
 
 ## Files the current firmware writes
 
@@ -15,6 +15,11 @@ The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itse
     ├── session.rd1
     ├── a3f82b10.rd0           Alternating positions for one book
     ├── a3f82b10.rd1
+    ├── cache/
+    │   ├── library.idx
+    │   ├── covers/a3f82b10.bin
+    │   ├── toc/a3f82b10.bin
+    │   └── write.tmp          Only during writes or after interruption
     └── b472ce91.rd1           First saved position for another book
 ```
 
@@ -26,58 +31,40 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 | Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
 | Session | The current v5 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings and global typography. The loader also accepts versions 1–4. |
 | Per-book progress | Each v1 record stores a zero-based linear spine index and a byte offset in normalized UTF-8 chapter text. Repagination uses that offset to find the passage. |
-| Temporary data | The library path table, chapter text, page images and navigation index live in memory. The reading menu loads the open book's metadata and contents on demand. No persistent metadata, cover or contents cache exists yet. |
+| Temporary data | The catalog, chapter text, page images and resolved anchor offsets live in RAM. The card caches metadata, thumbnails and contents. |
 
 [Settings storage](../components/settings/settings.c) alternates slots by sequence number, flushes writes and checks the CRC on load. The highest valid sequence wins. Keep both slots so the older one can recover a torn write. These are binary firmware records. Editing them as text can invalidate them.
 
-The eight hexadecimal digits in a progress filename come from a CRC32 over the full device path and, when available, the file size and modification time. A rename, a changed timestamp or a replacement may make the book appear new. The web manager currently renames or deletes the EPUB alone. It leaves the old progress records in place. Restoring a backup with the same path, size and timestamp helps preserve the association. CRC32 collisions are possible.
+The eight hexadecimal digits in a progress filename come from a CRC32 over the full device path and, when available, the file size and modification time. A rename, a changed timestamp or a replacement may make the book appear new. Web edits invalidate the old cache entry and leave the old progress records in place. Restoring a backup with the same path, size and timestamp helps preserve the association. CRC32 collisions are possible.
 
-## Why the library currently stops at 64 books
+## How the library loads
 
-The first firmware uses a fixed-size in-memory list. The value 64 is a software choice. The card can hold more files.
+The [library manager](../components/library_manager/include/library_manager.h) uses the directory as the source of truth. When resuming a book it checks the saved path and opens that file directly. Returning to the library triggers the deferred scan. If the file is missing or fails to open, the reader scans the directory and shows the library.
 
-| Component | Effect |
+A scan enumerates eligible files, sorts paths case-insensitively and reads the binary index sequentially. Only records matching a current path are used. The coordinator asks for five visible rows at a time. For each new row the manager checks file size and modification time before trusting metadata, loads progress separately and reads or generates a thumbnail. It keeps five thumbnails in PSRAM so wheel movement within the page avoids repeat decoding. Contents load when the reading menu opens. Filename, title and author sorting and substring search are available through the C API. The device UI currently uses filename order. Searching or sorting by metadata can cause additional EPUB reads.
+
+The catalog grows with available PSRAM. Each entry needs roughly 560 bytes plus allocator and pointer overhead. The manager stops adding entries when free PSRAM falls below 3 MiB or allocation fails. Full paths must fit 280 bytes including the terminator. An incomplete scan displays **Partial list** and preserves the existing index. The web manager enumerates files independently during exclusive access to the card. Leaving Wi-Fi triggers a rescan.
+
+## Binary cache format, version 1
+
+See [cache.c](../components/library_manager/cache.c) for the serializer. Integers are unsigned little-endian. Each block ends with a four-byte CRC32 of that block's payload. String widths include a terminating zero. The identity occupies 288 bytes with the full device path in 280 bytes, file size in four bytes and modification time in four bytes. Asset filenames use the eight-digit hexadecimal CRC32 of the path without its terminator followed by size and modification time. The header verifies the full identity on read.
+
+| File under `reader/cache/` | Layout including checksums |
 | --- | --- |
-| [Storage header](../components/storage_module/include/storage_module.h) | `BOOK_LIMIT` is 64 and `BOOK_PATH_SIZE` is 280 bytes. The path array alone reserves 17,920 bytes (17.5 KiB) in PSRAM. |
-| [Directory scan](../components/storage_module/storage_module.c) | Takes the first 64 eligible paths in directory enumeration order, then sorts those paths case-insensitively. Additional files remain on the card. They can be absent from the device library and unavailable to auto-resume. |
-| [Coordinator](../components/coordinator/coordinator.c) | Allocates the library in PSRAM and keeps matching fixed arrays for saved chapter numbers and whether each lookup has run. The five visible rows are a separate layout choice. |
-| [Web server](../components/web_ui/web_ui.c) | Lists eligible files across the directory. Rejects uploads at the limit with HTTP 409. A card populated elsewhere can therefore list more books on the web than on the display. |
-| [Browser UI](../components/web_ui/www/index.html) | Uses a literal 64 in both the count label and the upload check. Changing the C constant alone leaves the browser limit in place. |
+| `library.idx` | 12-byte header with ASCII `LIB`, version byte 1 and record count. Each 549-byte record holds identity, title (160), first creator (96), cover flag (1) and CRC (4). Only indexed books have records. |
+| `covers/<key>.bin` | 296-byte header with `IMG`, version, identity and CRC. A 2,352-byte bitmap plus CRC follows. Each of 84 rows has 56 grayscale pixels packed two per byte, left pixel in the high nibble. |
+| `toc/<key>.bin` | 296-byte header with `TOC`, version, identity and CRC. A 170-byte block holds title, count, numbered and truncated flags and CRC. Each 265-byte entry holds label (160), fragment (96), spine index (4), nesting flag (1) and CRC (4). The reader resolves fragment offsets from chapter text when needed. |
 
-The separate [navigation limit](../components/epub_module/include/epub_module.h) of 512 entries applies within one EPUB. The web upload size limit of 32 MiB applies to one upload.
+Cover decoding uses the [vendored C decoder](../components/library_manager/third_party/README.md) for JPEG and PNG up to 2 MiB encoded, 4,096 pixels on either side and 2.2 million pixels total. Decoding also needs enough free PSRAM. Unsupported or oversized artwork falls back to the book icon.
 
-## Proposed persistent cache
+### Recovery and maintenance
 
-**Design only.** Keep derived data under a single removable directory. Never place reading positions, preferences, future bookmarks or original EPUBs inside it.
+The coordinator batches index changes after 500 ms without input and flushes before sleep or Wi-Fi. Each write uses `write.tmp`, flushes and closes it, then renames it. FAT may require removing the old destination first. Interrupted writes can lose cached data. A failed checksum, invalid version or missing record causes the reader to regenerate the affected data on demand. A full or read-only card can prevent both caching and progress saves.
 
-```text
-reader/cache/
-├── a3f82b10/
-│   ├── metadata.bin
-│   ├── cover.bin
-│   └── toc.bin
-└── b472ce91/
-    └── metadata.bin
-```
+To rebuild, power off the reader and delete **only `reader/cache/`** on a computer. Keep `books/` and all `.rd0` and `.rd1` files. This also removes orphaned thumbnails and contents left by offline edits. Replacing an EPUB offline while preserving its path, byte size and timestamp can leave stale cache entries. Clear the cache in that case. Existing position records may still match the replacement.
 
-Each file can be produced independently. A missing thumbnail should never prevent opening a book.
+## Reproducing the scale test
 
-| File | Proposed contents | Rebuild when |
-| --- | --- | --- |
-| `metadata.bin` | Title, author, optional publisher and language, and cover availability. Fall back to the cleaned filename. | Source identity or metadata format changes |
-| `cover.bin` | Thumbnail dimensions, pixel order and packed four-bit grayscale pixels. A 160 × 240 image takes 19,200 bytes before the header and FAT allocation overhead. | Source, dimensions, packing or conversion changes |
-| `toc.bin` | Navigation labels, hierarchy, spine indices, fragments and any resolved normalized byte offsets. Store only populated entries. Page numbers depend on typography and should be recomputed. | Source, navigation format or text normalization changes |
+Run `sh tests/library_host.sh 5000` with a C17 compiler, sanitizers, Python 3 and zlib. The test creates hard links to a tiny fixture in a temporary directory. It exercises empty, 64, 65, 100, 500, 1,000 and 5,000-book catalogs. On the development Mac, one 5,000-entry run took 740 ms to scan, sort by title and save the cold index, 24 ms to rescan with the index, 39 ms to validate and sort by author and 4 ms to search for a missing term. These host timings exclude physical microSD access, the ESP32 memory guard and panel refresh.
 
-### Lookup, writes and recovery
-
-1. Reuse the progress key as a directory lookup hint. Verify the full path, size and timestamp against the cache before use. If identity is unavailable or conflicts, bypass the entry. A same-size replacement with the same timestamp can evade this check. Provide a forced rebuild and invalidate known web replacements.
-2. Use a versioned header for each file with a type identifier, identity, payload length and checksum. Encode explicit field widths and byte order. Validate lengths and counts before allocating or decoding. Reject stale, truncated, corrupt or incompatible entries.
-3. On a hit, read just the required data. On a miss, parse the EPUB for that item. Generate visible library entries first, defer contents until requested and reuse the result on later visits. Queue work after successful uploads or a rescan without racing the web server or unmount.
-4. Write to a temporary file in the same directory, flush, sync, close and rename. Ignore incomplete writes after power loss. If storage is full or read-only, continue with in-memory data or a placeholder.
-5. On a future **Clear library cache** action, remove only generated files under `reader/cache/`. Leave `books/` and all `.rd0` and `.rd1` files alone. Prune orphaned cache entries only after a complete, successful inventory. The current capped scan cannot establish that a book was deleted.
-
-### Scaling beyond 64
-
-Cache files speed up extraction. Increasing capacity is a separate change. Start with a growable PSRAM path index and matching progress lookup state, or page a compact on-card index if measured memory or scan time warrants it. Load thumbnails only for visible rows. Let the server report capacity to the browser. Surface partial scans and allocation failures on the device. A database is optional.
-
-Before lifting the cap, test 0, 64, 65 and several hundred books, including a card populated on a computer. Compare the web and device inventories, open the last book, sleep and resume, rename and rescan, and measure peak memory and scan time. Separately test a corrupt cache, a missing cover, interrupted generation and clearing the cache while retaining saved positions.
+For hardware measurements, record the serial scan time, time until the first five rows appear, free PSRAM and wake-to-page time. Compare an empty cache with a repeat visit to the same rows. Confirm the selected book and chapter survive reboot, a web upload beyond 64 books, a rescan and a cache rebuild.

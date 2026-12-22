@@ -30,10 +30,12 @@
 
 ## 5. Library, reading and future experiments
 
-- [x] Document the [microSD layout, library capacity and proposed cache](docs/storage.md).
-- [ ] Replace the fixed 64-book index and matching progress arrays. Share capacity with the web UI and test direct card copies, uploads and resume with more than 64 books.
-- [ ] Review storage needs before adding a database. The reader currently uses FAT32 microSD for EPUBs, session settings and per-book checkpoints. Decide whether title and chapter lookup need a metadata cache.
-- [ ] Show EPUB metadata titles in the library. Fall back to cleaned filenames when titles are missing or invalid.
+- [x] Document the [microSD layout, library capacity and cache](docs/storage.md).
+- [x] Replace the fixed library and progress arrays with a growable PSRAM catalog. Remove the matching upload limit.
+- [x] Cache EPUB titles, authors, thumbnails and contents on microSD. Keep cleaned filenames and the book icon as fallbacks.
+- [ ] Measure cold and warm library loads, wake, free PSRAM and selection latency on hardware at 100, 500, 1,000 and 5,000 books. Verify direct copies, web edits and resume beyond book 64.
+- [ ] Design wheel controls for sorting and searching before exposing the manager APIs. Review the need for SQLite after hardware measurements.
+- [ ] Design a cache cleanup action that preserves all reading positions and settings.
 - [x] Draft the [reading menu and contents design](docs/reading-ux.md) and [interactive preview](docs/reading-preview.html).
 - [x] Review the centre tap, current-section behaviour and list navigation before firmware work.
 - [x] Add the reading menu and return paths after design approval. Keep the reading position intact on cancel, failure and idle sleep.

@@ -22,14 +22,14 @@ idf.py -p PORT flash monitor
 Replace PORT with the connected serial device. If the component manager cannot query processes in a restricted environment, use `IDF_COMPONENT_MANAGER=0 idf.py build`. All sources are available locally.
 
 1. Use a FAT32 microSD card with a Master Boot Record (MBR) partition map. Put DRM-free English EPUBs directly in the `books` directory at the root. The firmware never formats the card.
-2. Insert the card and boot. The reader restores the last open book or the selected entry in a library of up to 64 filenames. Each book has its own saved position.
+2. Insert the card and boot. The reader restores the last open book or the selected entry in the library. Each book has its own saved position.
 3. Use the controls below. Return to the library before removing the card. Select **Rescan** after swapping cards.
 
 ### Library
 
-The device takes the first 64 eligible files in directory order and sorts that subset. If you copy more books directly to the card, the web manager may show files missing from the device library. See [microSD storage and library capacity](docs/storage.md) for backup instructions, current limits and the proposed cache.
+The library grows in PSRAM and sorts books by filename. **Partial list** means the device could only load part of the directory. The web manager can still list files directly from the card. See [microSD storage](docs/storage.md) for capacity, backups and cache recovery.
 
-The [library screen](docs/library-screen.png) lists up to five books per page. It hides the filename extension, replaces underscores with spaces and shows **New** or the saved chapter. Opening a book resumes at its saved position.
+The [library screen](docs/library-screen.png) shows five books at a time with titles, authors, cover thumbnails and **New** or the saved chapter. Missing titles fall back to cleaned filenames. A book icon replaces unavailable artwork. Opening a book resumes at its saved position.
 
 Move the wheel up or down and tap the centre to select a book, **Previous**, **Next**, **Wi-Fi**, **Settings** or **Rescan**. Moving up from the first row jumps to Rescan. The last selected book stays selected when you return from reading. On an empty card the initial action is Wi-Fi. On a missing card it is Rescan.
 
@@ -48,7 +48,7 @@ The ESP-IDF 5.5.1 FatFs configuration has GPT partition discovery disabled (`FF_
 
 The password grants full access to the book manager for this session. Keep it private. The network uses WPA2 and the local page uses HTTP. Transfer mode remains on until you exit or reset the reader. A phone may remember the old password on the next visit. Forget the network and rejoin with the new password if needed.
 
-Uploads run sequentially, with a 32 MiB limit per EPUB and a 64-book library limit. Names must be valid FAT filenames ending in .epub, at most 255 UTF-8 bytes. The server stages each upload in a hidden .part file and checks the first spine chapter with the reader parser before renaming it. It rejects duplicate destinations. A power loss may leave a .part file. Remove leftover files manually with a card reader while the device is off. Do not remove the card during transfers.
+Uploads run sequentially, with a 32 MiB limit per EPUB. Names must be valid FAT filenames ending in .epub, at most 255 UTF-8 bytes. The server stages each upload in a hidden .part file and checks the first spine chapter with the reader parser before renaming it. It rejects duplicate destinations. A power loss may leave a .part file. Remove leftover files manually with a card reader while the device is off. Do not remove the card during transfers.
 
 ## Buttons
 
@@ -74,7 +74,7 @@ Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu
 - In either menu, turn to move, press to select and hold for one second to go back. On IO21, tap for Next, hold about 0.8 seconds for Previous, 1.5 seconds for Select or 2 seconds for Back. Longer holds in these two menus also go back.
 - The dot marks your place. The highlight follows the wheel. Browse seven entries at a time with **Next sections** and **Previous sections**. Select the marked entry to resume the same page or another entry to jump. A failed jump leaves the earlier place available. Back returns to the menu with Table of contents selected.
 - **Typography** and **Settings** return to the reading menu. **Refresh page** redraws the open page once. Sleeping in a menu restores the last reading page before power down.
-- The first menu opening builds a temporary index for the open book in PSRAM. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
+- The first menu opening loads the contents from the microSD cache or builds and saves them from the EPUB. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
 - The index covers the first 512 linear documents and up to 512 entries. A plus after the count indicates a limit was reached. Navigation documents are limited to 512 KiB. Unsupported targets outside the linear XHTML spine are skipped. A missing heading in a known document reports an error on selection. Ordinary page turns remain available without an index.
 
 ## Settings
@@ -155,6 +155,6 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 ## Current limits
 
-This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
+This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images inside chapters use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
 
 Physical controls, panel timing, Wi-Fi transfers, SD communication, ROM decompression and power behavior still need on-device verification.
