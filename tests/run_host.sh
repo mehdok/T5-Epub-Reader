@@ -13,7 +13,7 @@ compile "$layout/tests/test_layout.c" -o "$tmp/layout"
 compile -Icomponents/coordinator/private_include tests/host/reading_nav_test.c -o "$tmp/reading_nav"
 "$tmp/reading_nav"
 compile -Itests/host -Icomponents/app/include -Icomponents/app_types/include \
-    -Icomponents/epub_module/include tests/host/reader_test.c components/app/app_reader.c -o "$tmp/navigation"
+    -Icomponents/library_manager/include -Icomponents/storage_module/include -Icomponents/epub_module/include tests/host/reader_test.c components/app/app_reader.c -o "$tmp/navigation"
 "$tmp/navigation"
 cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
     '-DREADER_PROGRESS_DIR="reader"' -Itests/host -Icomponents/app_types/include \
@@ -44,3 +44,4 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Itests/host -Icomponents/ui_module -Icomponents/epd_driver/include \
     tests/host/screen_clean_test.c -o "$tmp/clean"
 "$tmp/clean"
+sh tests/library_host.sh

@@ -10,6 +10,7 @@
 #include "layout_module.h"
 #include "typography.h"
 #include "library_nav.h"
+#include "library_manager.h"
 #include "reading_nav.h"
 #include "esp_attr.h"
 #include "settings.h"
@@ -28,12 +29,13 @@
 #include <strings.h>
 
 static QueueHandle_t events;
-static library_t *library;
+static cover_bitmap_t *covers;
+static unsigned cover_first = UINT32_MAX;
+static bool cover_valid[LIBRARY_ROWS];
+static bool flush_pending;
 static unsigned selected, current;
 static RTC_DATA_ATTR unsigned focus;
-static bool missing_card;
-static unsigned chapters[BOOK_LIMIT];
-static bool loaded[BOOK_LIMIT];
+static bool missing_card, deferred_scan;
 static bool sharing, reading, menu, cached[3];
 static bool pending_progress, pending_session;
 static reader_session_t session;
@@ -77,8 +79,8 @@ static bool checkpoint(void)
 
 static void remember_view(void)
 {
-    if (!library->count) return;
-    const char *path = library->path[selected];
+    if (!library_count() || (!reading && library_partial() && library_find(session.path) < 0)) return;
+    const char *path = library_path(selected);
     if (session.reading != reading || strcmp(session.path, path)) {
         memset(session.path, 0, sizeof(session.path));
         strcpy(session.path, path);
@@ -119,8 +121,20 @@ static void message(const char *text, const char *footer, int64_t start)
     ESP_ERROR_CHECK_WITHOUT_ABORT(display_manager_wait());
 }
 
+static void finish_deferred_scan(void)
+{
+    if (!deferred_scan) return;
+    deferred_scan = false;
+    esp_err_t err = library_rescan();
+    if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
+    int found = library_find(session.path);
+    selected = found < 0 ? 0 : (unsigned)found;
+    focus = library_count() ? selected % LIBRARY_ROWS : LIB_RESCAN;
+}
+
 static void show_library(int64_t start)
 {
+    finish_deferred_scan();
     reading = false;
     nav.view = BOOK_PAGE;
     contents = NULL;
@@ -128,17 +142,22 @@ static void show_library(int64_t start)
     memset(cached, 0, sizeof(cached));
     unsigned first = selected - selected % LIBRARY_ROWS;
     library_layout_t view = {
-        .first = first, .total = library->count, .focus = focus, .missing = missing_card,
+        .first = first, .total = library_count(), .focus = focus,
+        .missing = missing_card, .partial = library_partial(),
     };
-    for (unsigned row = 0; row < LIBRARY_ROWS && first + row < library->count; ++row) {
-        unsigned i = first + row;
-        if (!loaded[i]) {
-            chapters[i] = settings_saved_chapter(library->path[i]);
-            loaded[i] = true;
-        }
-        view.names[row] = library->path[i] + strlen(BOOK_DIR);
-        view.chapters[row] = chapters[i];
+    for (unsigned row = 0; row < LIBRARY_ROWS && first + row < view.total; ++row) {
+        library_book_t book;
+        if (!library_get_book(first + row, &book)) continue;
+        view.names[row] = book.path + strlen(BOOK_DIR);
+        view.titles[row] = book.title;
+        view.authors[row] = book.author;
+        view.chapters[row] = book.chapter;
+        if (covers && cover_first != first)
+            cover_valid[row] = library_get_cover(first + row, &covers[row]);
+        if (covers && cover_valid[row]) view.covers[row] = &covers[row];
     }
+    cover_first = first;
+    flush_pending = true;
     layout_library(display_manager_slot(0), &view);
     esp_err_t result = present_menu(DISPLAY_LIBRARY, start, display_options(DISPLAY_AUTO));
     ESP_ERROR_CHECK_WITHOUT_ABORT(result);
@@ -181,7 +200,7 @@ static esp_err_t draw_page(int direction, int64_t start, display_action_t action
     esp_err_t err = display_manager_wait();
     if (err == ESP_OK) {
         shown = app_reader_position();
-        loaded[selected] = false;
+        library_progress_changed(selected);
         reading = true;
         remember_view();
     } else {
@@ -199,7 +218,7 @@ static void present_page(int direction, int64_t start)
 static bool open_selected(int64_t start)
 {
     focus = selected % LIBRARY_ROWS;
-    const char *path = library->path[selected];
+    const char *path = library_path(selected);
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
     esp_err_t err = app_reader_open(path, settings_load(path), style);
@@ -214,22 +233,26 @@ static bool open_selected(int64_t start)
 static void scan(int64_t start, bool boot)
 {
     selected = 0;
-    esp_err_t err = storage_scan(library);
+    cover_first = UINT32_MAX;
+    library_close();
+    esp_err_t err = storage_mount();
     missing_card = err != ESP_OK;
-    memset(loaded, 0, sizeof(loaded));
-    if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
     session = settings_load_session();
     pending_session = pending_progress = false;
     bool wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
-    for (unsigned i = 0; i < library->count; ++i) {
-        if (strcmp(session.path, library->path[i])) continue;
-        selected = i;
-        if (boot && session.reading && (wake || session.resume_on_boot) && open_selected(start)) return;
-        break;
-    }
+    deferred_scan = boot && !missing_card && session.reading && (wake || session.resume_on_boot)
+                    && library_resume(session.path);
+    if (deferred_scan && open_selected(start)) return;
+    deferred_scan = false;
+    if (!missing_card) err = library_rescan();
+    if (err != ESP_OK) ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
+    ESP_LOGI(TAG, "Library: %u books%s, scan %lld us", library_count(),
+             library_partial() ? " (partial)" : "", (long long)(esp_timer_get_time() - start));
+    int found = library_find(session.path);
+    if (found >= 0) selected = (unsigned)found;
     unsigned first = selected - selected % LIBRARY_ROWS;
-    if (!boot || !wake || focus < LIBRARY_ROWS || !library_available(focus, first, library->count))
-        focus = library->count ? selected % LIBRARY_ROWS : (missing_card ? LIB_RESCAN : LIB_WIFI);
+    if (!boot || !wake || focus < LIBRARY_ROWS || !library_available(focus, first, library_count()))
+        focus = library_count() ? selected % LIBRARY_ROWS : (missing_card ? LIB_RESCAN : LIB_WIFI);
     show_library(start);
 }
 
@@ -320,7 +343,7 @@ static void open_settings(int64_t start)
 static void show_navigation(int64_t start, const char *notice)
 {
     char filename[BOOK_PATH_SIZE], section[40];
-    snprintf(filename, sizeof(filename), "%s", library->path[selected] + strlen(BOOK_DIR));
+    snprintf(filename, sizeof(filename), "%s", library_path(selected) + strlen(BOOK_DIR));
     char *ext = strrchr(filename, '.');
     if (ext && !strcasecmp(ext, ".epub")) *ext = 0;
     for (char *p = filename; *p; ++p) if (*p == '_') *p = ' ';
@@ -372,6 +395,13 @@ static void close_settings(int64_t start)
     } else show_library(start);
 }
 
+static void flush_library(void)
+{
+    if (flush_pending && library_flush() != ESP_OK)
+        ESP_LOGW(TAG, "Cannot save library index. Books remain available.");
+    flush_pending = false;
+}
+
 static void enter_sleep(bool manual)
 {
     if (sharing || uxQueueMessagesWaiting(events)) return;
@@ -395,6 +425,7 @@ static void enter_sleep(bool manual)
     if (!checkpoint() || uxQueueMessagesWaiting(events)) return;
     // A host can attach during the checkpoint or settings redraw.
     if (!manual && usb_serial_jtag_is_connected()) return;
+    flush_library();
     err = storage_unmount();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
@@ -461,6 +492,7 @@ static void handle_settings(app_event_t e)
 
 static void start_sharing(int64_t start)
 {
+    flush_library();
     esp_err_t storage = storage_prepare_books();
     if (storage != ESP_OK) {
         ESP_LOGW(TAG, "Web library starting without storage: %s", esp_err_to_name(storage));
@@ -543,6 +575,8 @@ static void handle(app_event_t e)
         if (web_ui_stop() != ESP_OK) return;
         wifi_module_stop();
         sharing = false;
+        flush_pending = true;
+        flush_library();
         scan(e.accepted_us, false);
         return;
     }
@@ -594,6 +628,7 @@ static void handle(app_event_t e)
             reading = false;
             contents = NULL;
             app_reader_release_contents();
+            finish_deferred_scan();
             message("Cannot read the next section.\nCheck the card or try a different book.",
                     esp_err_to_name(err), e.accepted_us);
         }
@@ -603,7 +638,7 @@ static void handle(app_event_t e)
     if (e.key == KEY_BACK || (e.key == KEY_SELECT && focus == LIB_RESCAN)) {
         scan(e.accepted_us, false);
     } else if (e.key != KEY_SELECT) {
-        focus = library_move(focus, first, library->count, delta);
+        focus = library_move(focus, first, library_count(), delta);
         if (focus < LIBRARY_ROWS) selected = first + focus;
         show_library(e.accepted_us);
     } else if (focus == LIB_WIFI) {
@@ -614,7 +649,7 @@ static void handle(app_event_t e)
         selected = focus == LIB_NEXT ? first + LIBRARY_ROWS : first - LIBRARY_ROWS;
         focus = 0;
         show_library(e.accepted_us);
-    } else if (selected < library->count && !open_selected(e.accepted_us)) {
+    } else if (selected < library_count() && !open_selected(e.accepted_us)) {
         message("Cannot open this EPUB.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
     }
 }
@@ -648,11 +683,13 @@ static void run(void *arg)
         }
         // USB connection changes do not post button events. Check twice a
         // second while automatic sleep is enabled. Input still wakes us immediately.
-        TickType_t wait = mode == IDLE_DISABLED ? portMAX_DELAY : pdMS_TO_TICKS(500);
+        TickType_t wait = mode == IDLE_DISABLED && !flush_pending ? portMAX_DELAY : pdMS_TO_TICKS(500);
         app_event_t event;
         if (xQueueReceive(events, &event, wait)) {
             handle(event);
             if (idle.mode == IDLE_COUNTDOWN) idle.mode = IDLE_DISABLED;
+        } else if (flush_pending && !sharing) {
+            flush_library();
         }
     }
 }
@@ -660,8 +697,8 @@ static void run(void *arg)
 esp_err_t coordinator_init(void)
 {
     events = xQueueCreate(12, sizeof(app_event_t));
-    library = heap_caps_calloc(1, sizeof(*library), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!events || !library) return ESP_ERR_NO_MEM;
+    covers = heap_caps_malloc(LIBRARY_ROWS * sizeof(*covers), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!events) return ESP_ERR_NO_MEM;
     esp_err_t err = app_reader_init();
     if (err != ESP_OK) return err;
     return xTaskCreate(run, "coordinator", 16384, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

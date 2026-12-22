@@ -1,5 +1,5 @@
 #include "app_reader.h"
-#include "epub_module.h"
+#include "library_manager.h"
 #include "typography.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
@@ -142,7 +142,7 @@ const epub_contents_t *app_reader_contents(void)
 {
     if (!contents) {
         contents = heap_caps_malloc(sizeof(*contents), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!contents || epub_contents_load(book, contents) != ESP_OK) {
+        if (!contents || library_contents_load(book, contents) != ESP_OK) {
             app_reader_release_contents();
             return NULL;
         }

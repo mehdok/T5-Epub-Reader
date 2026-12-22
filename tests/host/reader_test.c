@@ -20,7 +20,7 @@ esp_err_t epub_read_chapter(const char *path, unsigned index, char *out, size_t 
     return ESP_OK;
 }
 
-esp_err_t epub_contents_load(const char *path, epub_contents_t *toc)
+esp_err_t library_contents_load(const char *path, epub_contents_t *toc)
 {
     assert(!strcmp(path, "fixture"));
     memset(toc, 0, sizeof(*toc));

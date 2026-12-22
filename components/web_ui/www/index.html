@@ -100,7 +100,7 @@ async function refresh(){
   books=data.split('\n').filter(Boolean).map(line=>{
     const [bytes,name]=line.split('\t');return {name,bytes:Number(bytes)};
   }).sort((a,b)=>a.name.localeCompare(b.name));
-  byId('count').textContent=books.length+' of 64 books · '+size(books.reduce((n,b)=>n+b.bytes,0))+' on microSD';
+  byId('count').textContent=books.length+(books.length===1?' book':' books')+' · '+size(books.reduce((n,b)=>n+b.bytes,0))+' on microSD';
   render();
 }
 function element(tag,text,cls){
@@ -163,7 +163,6 @@ function upload(files){
       try{
         if(!/\.epub$/i.test(file.name)||!file.size||file.size>32*1024*1024)throw Error('Choose an EPUB up to 32 MiB.');
         if(books.some(b=>b.name.toLowerCase()===file.name.toLowerCase()))throw Error('Already in the library.');
-        if(books.length>=64)throw Error('Library full.');
         await send(file);saved++;books.push({name:file.name,bytes:file.size});
       }catch(e){failed.push(file.name+' — '+e.message)}
     }

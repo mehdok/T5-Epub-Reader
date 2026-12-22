@@ -96,6 +96,11 @@ static void test_fast(void)
     record = (refresh_record_t){0};
     display_options_t fast = {.limit=3, .mode=PARTIAL_FAST};
     library_layout_t view = {.total=2, .names={"Book A.epub","Book B.epub"}};
+    static cover_bitmap_t art;
+    memset(art.pixels, 0x49, sizeof(art.pixels));
+    view.covers[0] = &art;
+    view.titles[0] = "An example book";
+    view.authors[0] = "An example author";
     layout_library(page, &view);
     assert(refresh_present(&state, &record, page, DISPLAY_LIBRARY, fast) == ESP_OK);
     assert(state.action == REFRESH_FULL);

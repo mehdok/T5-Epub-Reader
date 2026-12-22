@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "cover_bitmap.h"
 
 enum {
     LIBRARY_ROWS = 5,
@@ -9,8 +10,10 @@ enum {
 
 typedef struct {
     unsigned first, total, focus;
-    bool missing;
+    bool missing, partial;
     const char *names[LIBRARY_ROWS];
+    const char *titles[LIBRARY_ROWS], *authors[LIBRARY_ROWS];
+    const cover_bitmap_t *covers[LIBRARY_ROWS];
     unsigned chapters[LIBRARY_ROWS]; // One-based, zero means no saved position.
 } library_layout_t;
 

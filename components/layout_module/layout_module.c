@@ -427,7 +427,7 @@ static void book_name(uint8_t *p, const char *name, int baseline)
     char *ext = strrchr(title, '.');
     if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
     for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
-    clipped(p, title, 102, baseline, 356);
+    clipped(p, title, 113, baseline, 350);
 }
 
 static void heading(uint8_t *p, const char *title)
@@ -447,6 +447,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     ink(p, MARGIN, 100, TEXT_WIDTH, 4);
     char label[48];
     if (v->missing) strcpy(label, "microSD unavailable");
+    else if (v->partial) strcpy(label, "Partial list");
     else snprintf(label, sizeof(label), "%u book%s", v->total, v->total == 1 ? "" : "s");
     draw_line(p, measure_line(label, TEXT_WIDTH), MARGIN, 145);
     if (v->total > LIBRARY_ROWS) {
@@ -456,26 +457,48 @@ void layout_library(uint8_t *p, const library_layout_t *v)
         draw_line(p, page, MARGIN + TEXT_WIDTH - page.width, 145);
     }
     if (!v->total) {
-        centered(p, v->missing ? "Cannot read the card." : "Your library is empty.", 270, 406);
+        centered(p, v->partial ? "Scan incomplete." : v->missing ? "Cannot read the card." : "Your library is empty.", 270, 406);
         centered(p, v->missing ? "Insert a FAT32 microSD card," : "Choose Wi-Fi to upload a book", 270, 472);
         centered(p, v->missing ? "then choose Rescan." : "or add EPUBs to /books.", 270, 514);
     }
     for (unsigned i = 0; i < LIBRARY_ROWS && v->first + i < v->total; ++i) {
         int y = 166 + 112 * i;
-        // Book spine, cover and lower page edge.
-        ink(p, 51, y + 31, 33, 3);
-        ink(p, 51, y + 31, 3, 48);
-        ink(p, 58, y + 31, 2, 40);
-        ink(p, 81, y + 31, 3, 48);
-        ink(p, 51, y + 70, 33, 3);
-        ink(p, 51, y + 77, 33, 3);
-        book_name(p, v->names[i], y + 45);
-        if (v->chapters[i]) snprintf(label, sizeof(label), "Resume · Chapter %u", v->chapters[i]);
-        else strcpy(label, "New");
-        draw_line(p, measure_line(label, 356), 102, y + 85);
+        if (v->covers[i]) {
+            for (int row = 0; row < COVER_HEIGHT; ++row) {
+                for (int x = 0; x < COVER_WIDTH; ++x) {
+                    unsigned pair = v->covers[i]->pixels[(row*COVER_WIDTH+x)/2];
+                    set_gray(p, 43+x, y+13+row, (x & 1) ? pair & 15 : pair >> 4);
+                }
+            }
+        } else {
+            // A plain book spine for missing or unsupported covers.
+            ink(p, 51, y + 31, 33, 3);
+            ink(p, 51, y + 31, 3, 48);
+            ink(p, 58, y + 31, 2, 40);
+            ink(p, 81, y + 31, 3, 48);
+            ink(p, 51, y + 70, 33, 3);
+            ink(p, 51, y + 77, 33, 3);
+        }
+        if (v->titles[i] && *v->titles[i]) clipped(p, v->titles[i], 113, y+45, 350);
+        else book_name(p, v->names[i], y+45);
+        if (v->authors[i] && *v->authors[i]) {
+            if (v->chapters[i]) snprintf(label, sizeof(label), "Ch. %u", v->chapters[i]);
+            else strcpy(label, "New");
+            line_t progress = measure_line(label, 155);
+            clipped(p, v->authors[i], 113, y+85, 332-progress.width);
+            draw_line(p, progress, 463-progress.width, y+85);
+        } else {
+            if (v->chapters[i]) snprintf(label, sizeof(label), "Resume · Chapter %u", v->chapters[i]);
+            else strcpy(label, "New");
+            clipped(p, label, 113, y+85, 350);
+        }
         for (int j = -10; j <= 10; ++j)
             ink(p, 484 - (j < 0 ? -j : j), y + 55 + j, 4, 1);
-        if (v->focus == i) highlight(p, MARGIN, y, TEXT_WIDTH, 110);
+        if (v->focus == i) {
+            highlight(p, MARGIN, y, TEXT_WIDTH, 110);
+            // Keep the artwork unchanged when the selection moves.
+            if (v->covers[i]) highlight(p, 43, y+12, COVER_WIDTH, COVER_HEIGHT+2);
+        }
         ink(p, MARGIN, y + 110, TEXT_WIDTH, 1);
     }
     if (v->first) centered(p, "< Previous", 142, 775);

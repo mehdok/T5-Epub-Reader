@@ -1,6 +1,7 @@
 #include "web_ui.h"
 #include "book_files.h"
 #include "storage_module.h"
+#include "library_manager.h"
 #include "epub_module.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -151,18 +152,18 @@ static esp_err_t serve(httpd_req_t *r)
     }
     char path[BOOK_PATH_SIZE], dest[BOOK_PATH_SIZE];
     if (!path_header(r, "X-Book", path)) return error(r, "400 Bad Request", "Invalid EPUB filename.");
-    bool found = false;
-    int count = inventory(NULL, path + strlen(BOOK_DIR), &found);
-    if (count < 0) return error(r, "503 Service Unavailable", "Card unavailable.");
     bool adding = !strcmp(r->uri, "/upload");
+    bool found = false;
+    if (!adding && inventory(NULL, path + strlen(BOOK_DIR), &found) < 0)
+        return error(r, "503 Service Unavailable", "Card unavailable.");
     if (!adding && !found) return error(r, "404 Not Found", "Book no longer exists.");
     if (!strcmp(r->uri, "/download")) return download(r, path);
     if (!strcmp(r->uri, "/delete")) {
+        library_invalidate(path);
         if (unlink(path)) return error(r, "500 Internal Server Error", "Could not delete the book.");
         return httpd_resp_sendstr(r, "Deleted");
     }
     if (adding) {
-        if (count >= BOOK_LIMIT) return error(r, "409 Conflict", "Library full. Remove a book first.");
         strcpy(dest, path);
     } else if (!path_header(r, "X-New-Name", dest)) {
         return error(r, "400 Bad Request", "Invalid new filename.");
@@ -171,6 +172,7 @@ static esp_err_t serve(httpd_req_t *r)
     if (stat(dest, &st) == 0 || errno != ENOENT)
         return error(r, "409 Conflict", "That filename is already in use or unavailable.");
     if (adding) return upload(r, dest);
+    library_invalidate(path);
     if (rename(path, dest)) return error(r, "500 Internal Server Error", "Could not rename the book.");
     return httpd_resp_sendstr(r, "Renamed");
 }
