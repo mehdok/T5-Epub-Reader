@@ -50,7 +50,7 @@ Uploads run sequentially, with a 32 MiB limit per EPUB and a 64-book library lim
 
 ## Buttons
 
-The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO10 for Up, IO39 for Down, IO48 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, return to the library or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or a full redraw while reading or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
+The [thumbwheel wiring guide](docs/THUMBWHEEL.md) shows the four connections. Use IO10 for Up, IO39 for Down, IO48 for Press and GND for C. Up and Down move through books, pages or settings. Tap the centre to open a book, open its reading menu or select a setting. Hold the centre for 1 second for Back, 4 seconds for Wi-Fi in the library or a full redraw while reading or 6 seconds for Settings. Disable **External thumbwheel** under **Reader buttons** in menuconfig if those pins are used for something else.
 
 The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the panel configuration latch. Leave BOOT and reset alone. The following hold times apply to GPIO 21. Release to act.
 
@@ -58,12 +58,22 @@ The onboard GPIO 21 button works independently of the wheel. GPIO 0 drives the p
 |---|---|---|
 | Under 0.5 s | Next item | Next page |
 | 0.5 to under 1.2 s | Previous item | Previous page |
-| 1.2 to under 2 s | Select | Library |
+| 1.2 to under 2 s | Select | Reading menu |
 | 2 to under 3 s | Rescan | Library |
 | 3 to under 5 s | Wi-Fi transfer | Redraw current page |
 | 5 s or more | Settings | Settings |
 
-Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or return to the library. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library or a full redraw while reading. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
+Optional separate buttons in **Reader buttons** must use different pins from the wheel. Next and Previous then trigger on press. Tap Menu to open a book or its reading menu. Hold Menu for 0.7 to under 3 seconds for Back or 3 to under 5 seconds for Wi-Fi in the library or a full redraw while reading. Hold Menu for at least 5 seconds for Settings. The input driver rejects duplicate and reserved pins.
+
+## Reading menu and contents
+
+Tap the wheel centre on a book page to open the [reading menu](docs/reading-menu.png). Tap again to resume. Move down once and press to open [Contents](docs/reading-toc.png). Move up once from Continue reading to reach Back to library. Holding the wheel centre for one second on the reading page still goes straight to the library.
+
+- In either menu, turn to move, press to select and hold for one second to go back. On IO21, tap for Next, hold about 0.8 seconds for Previous, 1.5 seconds for Select or 2 seconds for Back. Longer holds in these two menus also go back.
+- The dot marks your place. The highlight follows the wheel. Browse seven entries at a time with **Next sections** and **Previous sections**. Select the marked entry to resume the same page or another entry to jump. A failed jump leaves the earlier place available. Back returns to the menu with Table of contents selected.
+- **Typography** and **Settings** return to the reading menu. **Refresh page** redraws the open page once. Sleeping in a menu restores the last reading page before power down.
+- The first menu opening builds a temporary index for the open book in PSRAM. EPUB 3 contents take priority over EPUB 2 NCX. Without usable navigation links, numbered XHTML sections follow the linear reading order. Chapter headings can share a file. Page numbers remain local to the spine document.
+- The index covers the first 512 linear documents and up to 512 entries. A plus after the count indicates a limit was reached. Navigation documents are limited to 512 KiB. Unsupported targets outside the linear XHTML spine are skipped. A missing heading in a known document reports an error on selection. Ordinary page turns remain available without an index.
 
 ## Settings
 
@@ -143,6 +153,6 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 
 ## Current limits
 
-This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations, a chapter menu and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
+This is a text-first subset of EPUB 2 and 3. It reads stored or deflated entries, resolves the package and linear spine and extracts UTF-8 XHTML text. Images use alt text. Maximum XHTML size is 2 MiB per chapter, normalized text must fit 512 KiB including the terminator, and navigation supports 8,192 pages per chapter. The parser skips up to 64 consecutive empty entries per load. Complex CSS, illustrations and additional language shaping remain in the [development plan](docs/EPUB_READER_PLAN.md).
 
 Physical controls, panel timing, Wi-Fi transfers, SD communication, ROM decompression and power behavior still need on-device verification.

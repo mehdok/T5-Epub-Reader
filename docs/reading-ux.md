@@ -1,7 +1,7 @@
 # Reading menu and contents
 
-**Design proposal · awaiting review**
-[Open the interactive study](reading-preview.html) locally in a browser. Use ↑, ↓, Enter and Esc to simulate the wheel. The sample book and six pages per section are fictional. Typography, Settings and Library are destination placeholders. The device firmware and current button assignments are unchanged.
+**Implemented in firmware · panel verification pending**
+[Open the interactive study](reading-preview.html) locally in a browser. Use ↑, ↓, Enter and Esc to simulate the wheel. The sample book and six pages per section are fictional. Typography, Settings and Library are destination placeholders. The screenshots below come from the firmware layout code.
 
 | Reading menu | Table of contents |
 | --- | --- |
@@ -12,9 +12,9 @@
 - Continue reading after an accidental press with a second press.
 - Look up a chapter without moving the bookmark. A reader browsing several sections can always find the original passage again.
 - Get back to the library with one hold, or use the visible menu item without knowing a timed shortcut.
-- Keep the normal reading page clear. Use the existing portrait screen, battery indicator, fixed interface font and inverted selection. The screenshots use browser fonts as approximations.
+- Keep the normal reading page clear. Use the existing portrait screen, battery indicator, fixed interface font and inverted selection. The interactive browser study approximates the reader font.
 
-## Proposed controls
+## Controls
 
 | Intent | Wheel | IO21 |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Always start on Continue. One step down reaches Contents. One step up wraps to L
 | Several targets in one file | Match the nearest preceding resolved heading by normalized text offset. If offsets are unavailable, omit the dot when ambiguous. |
 | Missing heading, unsupported link or empty target | Reject the jump without advancing to a different chapter. Skip nonselectable group labels while keeping their children. |
 
-## Implementation plan after design approval
+## Implementation and verification
 
 1. **Screen flow and layout.** Model reading, reading menu and contents as separate views with explicit return destinations. Use the existing key events and pure C layout functions. Prototype with fixture data, including long titles and nested entries. Preserve the cached reading surface or regenerate it before returning.
 2. **Book navigation data.** Extend the EPUB component beyond its current chapter-text API. Read package metadata and build a bounded index on demand. The current path resolver discards fragments. Split and retain them before resolving archive-relative paths. Map targets to linear spine indices and normalized UTF-8 byte offsets while extracting chapter text. Handle limits and invalid paths gracefully. Keep ordinary page turns independent of index building.
@@ -75,4 +75,6 @@ Always start on Continue. One step down reaches Contents. One step up wraps to L
 3. Choose Next sections, open an entry and reopen Contents. The dot should move to the new section.
 4. Choose Broken chapter link in the simulator, move down once and press. Back out and check that page 3 is intact. Try both fallback scenarios.
 
-**Decisions for review:** centre tap opens the menu, selecting the current section resumes it, and seven entries fit each group. Bookmarks, arbitrary page jumps, a book-wide progress bar and a redesigned reading footer remain separate proposals.
+**Design decisions**
+
+A centre tap opens the menu, selecting the current section resumes it, and seven entries fit each group. Bookmarks, arbitrary page jumps, a book-wide progress bar and a redesigned reading footer remain separate proposals.
