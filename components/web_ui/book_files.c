@@ -1,3 +1,4 @@
+#include "document_format.h"
 #include "book_files.h"
 #include <string.h>
 #include <strings.h>
@@ -14,8 +15,8 @@ static int hex(unsigned char c)
 bool book_name_valid(const char *name)
 {
     size_t n = strlen(name);
-    if (n <= 5 || n > BOOK_NAME_BYTES || name[0] == '.' || name[0] == ' ' ||
-        strcasecmp(name + n - 5, ".epub") || strpbrk(name, "/\\:*?\"<>|")) return false;
+    if (n > BOOK_NAME_BYTES || name[0] == '.' || name[0] == ' ' ||
+        !document_name(name) || strpbrk(name, "/\\:*?\"<>|")) return false;
     const unsigned char *p = (const unsigned char *)name;
     while (*p) {
         unsigned c = *p++;

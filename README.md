@@ -1,6 +1,6 @@
-# T5 EPUB Reader
+# T5 EPUB and PDF Reader
 
-Read DRM-free EPUBs on the **LilyGO T5 4.7-inch ESP32-S3** with the non-touch 960 × 540 e-paper display. Books, reading positions and settings live on microSD. You can use the onboard **IO21** button for everything or add a [thumbwheel](docs/THUMBWHEEL.md).
+Read DRM-free EPUBs and PDFs on the **LilyGO T5 4.7-inch ESP32-S3** with the non-touch 960 × 540 e-paper display. Books, reading positions and settings live on microSD. You can use the onboard **IO21** button for everything or add a [thumbwheel](docs/THUMBWHEEL.md).
 
 <p align="center">
   <img src="docs/library-screen.png" width="30%" alt="Library list with five books, reading progress and Wi-Fi, Settings and Rescan actions">
@@ -13,12 +13,13 @@ Read DRM-free EPUBs on the **LilyGO T5 4.7-inch ESP32-S3** with the non-touch 96
 ## Reading features
 
 - Browse a list or cover grid, sort by title, author or filename, and resume each book where you left off.
-- Read in portrait or landscape. Adjust font and spacing, and toggle the chapter, page and battery [header](docs/user-guide.md#reading-header).
+- [Import PDFs](docs/user-guide.md#reading-pdfs) in your browser. Scroll landscape pages in overlapping steps or see a full page in portrait.
+- Read EPUBs in portrait or landscape. Adjust font and spacing, and toggle the chapter, page and battery [header](docs/user-guide.md#reading-header).
 - Jump through the table of contents, follow internal links and zoom in on JPEG and PNG diagrams.
 - Choose fast monochrome page turns or grayscale text. Set separate refresh intervals for pages and menus to control ghosting.
 - Transfer books through a browser over the reader’s own Wi-Fi network. No router or internet connection is needed.
 
-The firmware targets **English, reflowable EPUB 2 and 3**. It supports headings, emphasis, lists, code and basic tables. Complex CSS, SVG and scripts requiring additional text shaping are outside the current [format support](docs/user-guide.md#current-limits).
+The EPUB engine targets **English, reflowable EPUB 2 and 3**. It supports headings, emphasis, lists, code and basic tables. Complex CSS, SVG and scripts requiring additional text shaping are outside the current [format support](docs/user-guide.md#current-limits).
 
 ## Get started
 
@@ -26,7 +27,7 @@ Use a **T5 4.7-inch S3** (V2.3, 16 MB flash, 8 MB octal PSRAM), a USB-C data cab
 
 ### 1. Prepare the card
 
-Use a FAT32 card with an MBR partition map. Create a folder named `books` at the root and put EPUB files directly inside it, for example `/books/Emma.epub`. You can also start with an empty card and [upload over Wi-Fi](#transfer-books). Insert the card before powering up.
+Use a FAT32 card with an MBR partition map. Create a folder named `books` at the root and put EPUBs or prepared PDF books directly inside it, for example `/books/Emma.epub` or `/books/Map.epb`. To add an original `.pdf`, use the Wi-Fi page below. You can also start with an empty card and [upload over Wi-Fi](#transfer-books). Insert the card before powering up.
 
 ### 2. Build and flash
 
@@ -62,7 +63,9 @@ For faster page turns, choose **Settings → Reading → Page refresh → Fast**
 2. Open the displayed address, usually [http://192.168.4.1](http://192.168.4.1). Stay connected if your device reports no internet.
 3. Upload, download, rename or delete books. Wait for transfers to finish, then tap **IO21** to stop Wi-Fi and reload the library.
 
-Uploads are limited to **32 MiB per book**. Anyone with the session password can manage the books. See [transfer details](docs/user-guide.md#transfer-books-over-wi-fi).
+For a PDF, keep **Landscape · fit width** selected under **PDF import options**. Leave the tab open during conversion and upload. The browser runs PDF.js locally and sends a prepared `.epb` book. Downloads return that copy, so keep the original PDF. No internet or desktop converter is required.
+
+Uploads accept **32 MiB per EPUB** and **128 MiB per PDF** before and after preparation. Anyone with the session password can manage the books. See [transfer details](docs/user-guide.md#transfer-books-over-wi-fi).
 
 ## Troubleshooting
 
@@ -78,4 +81,4 @@ When [reporting an issue](https://github.com/mehdok/T5-Epub-Reader/issues), incl
 
 ## Licensing
 
-This repository has no project-wide license file. See the [panel driver provenance](components/epd_driver/README.md) and [license](components/epd_driver/LICENSE), [font notices](components/layout_module/fonts/), [font license](components/layout_module/FONT_LICENSE.txt) and [image decoder notices](components/library_manager/third_party/README.md).
+This repository has no project-wide license file. See the [panel driver provenance](components/epd_driver/README.md) and [license](components/epd_driver/LICENSE), [font notices](components/layout_module/fonts/), [font license](components/layout_module/FONT_LICENSE.txt) and [image decoder notices](components/image_codec/third_party/README.md). The [PDF.js distribution](components/web_ui/www/pdfjs/README.md) includes its Apache 2.0 license.

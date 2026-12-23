@@ -49,14 +49,20 @@ footer{margin-top:24px}
 <main>
 <h1>Your library</h1>
 <p id="count">Reading the microSD card…</p>
-<section id="drop"><div><strong>Drop EPUB files here</strong><small>Up to 32 MiB each · Existing files stay untouched</small></div>
-<button class="primary" id="choose">Choose files</button><input id="files" type="file" accept=".epub,application/epub+zip" multiple hidden></section>
+<section id="drop"><div><strong>Drop EPUB or PDF files here</strong><small>EPUB up to 32 MiB · PDF up to 128 MiB</small></div>
+<button class="primary" id="choose">Choose files</button><input id="files" type="file" accept=".epub,.pdf,.epb,application/epub+zip,application/pdf" multiple hidden></section>
+<details style="margin:14px 0"><summary>PDF import options</summary>
+<p>Conversion runs in this browser using <a href="/LICENSE">PDF.js</a>. Only the prepared .epb copy goes to the card. Keep your original PDF.</p>
+<label>Format <select id="pdfMode"><option value="wide">Landscape · fit width</option><option value="jpeg">Portrait · JPEG</option><option value="packed">Portrait · 4-bit</option></select></label>
+<label><input type="checkbox" id="crop" checked> Trim white margins in landscape</label>
+</details>
 <progress id="progress" max="100" value="0" hidden aria-label="Upload progress"></progress>
 <div id="notice" role="status" aria-live="polite"></div>
 <div class="tools"><h2>Books on card</h2><input id="search" type="search" placeholder="Search filenames" aria-label="Search filenames"></div>
 <section id="list" aria-label="Books"></section>
 </main>
 <footer><span>When transfers finish, press a reader button to disconnect.</span><button id="refresh">Refresh</button></footer>
+<script src="/prepare.js"></script>
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
@@ -112,7 +118,7 @@ function render(){
   for(const {name,bytes} of books){
     if(!name.toLowerCase().includes(query))continue;
     const row=element('article','','row'), info=element('div','','info'), actions=element('div','','actions');
-    info.append(element('strong',name.slice(0,-5)),element('small','EPUB · '+size(bytes)));
+    info.append(element('strong',name.replace(/\.(epub|epb)$/i,'')),element('small',(/\.epb$/i.test(name)?'PDF · prepared · ':'EPUB · ')+size(bytes)));
     for(const action of ['Download','Rename','Delete']){
       const button=element('button',action,action==='Delete'?'danger':'');
       button.disabled=busy;
@@ -121,7 +127,7 @@ function render(){
     }
     row.append(element('div','','spine'),info,actions);list.append(row);
   }
-  if(!list.children.length)list.append(element('p',books.length?'No matching books.':'Choose an EPUB to add your first book.','empty'));
+  if(!list.children.length)list.append(element('p',books.length?'No matching books.':'Choose an EPUB or PDF to add your first book.','empty'));
 }
 async function manage(action,name){
   if(action==='Download'){
@@ -134,7 +140,8 @@ async function manage(action,name){
   if(action==='Rename'){
     next=prompt('New filename. Renaming resets the saved reading position.',name);
     if(!next||next===name)return;
-    if(!/\.epub$/i.test(next))next+='.epub';
+    const suffix=name.slice(name.lastIndexOf('.'));
+    if(!next.toLowerCase().endsWith(suffix.toLowerCase()))next+=suffix;
   }else if(!confirm('Permanently delete “'+name+'” from the microSD card?'))return;
   await request(action.toLowerCase(),name,next);
   await refresh();report(action==='Rename'?'Renamed to '+next+'.':'Deleted '+name+'.');
@@ -161,9 +168,20 @@ function upload(files){
     for(const file of queue){
       progress.hidden=false;progress.value=0;report('Uploading '+file.name+'…');
       try{
-        if(!/\.epub$/i.test(file.name)||!file.size||file.size>32*1024*1024)throw Error('Choose an EPUB up to 32 MiB.');
-        if(books.some(b=>b.name.toLowerCase()===file.name.toLowerCase()))throw Error('Already in the library.');
-        await send(file);saved++;books.push({name:file.name,bytes:file.size});
+        const pdf=/\.pdf$/i.test(file.name);
+        const name=pdf?file.name.slice(0,-4)+'.epb':file.name;
+        if(!/\.(epub|epb)$/i.test(name)||!file.size||file.size>(/\.epb$/i.test(name)?128:32)*1024*1024)
+          throw Error('Choose an EPUB up to 32 MiB or PDF up to 128 MiB.');
+        if(books.some(b=>b.name.toLowerCase()===name.toLowerCase()))throw Error('Already in the library.');
+        let data=file;
+        if(pdf){
+          const mode=byId('pdfMode').value;
+          report('Loading PDF converter…');
+          const book=await prepare(file,mode,report,byId('crop').checked);
+          data=new File([book],name,{type:'application/octet-stream'});
+          report('Uploading '+name+' · '+size(data.size));
+        }
+        await send(data);saved++;books.push({name,bytes:data.size});
       }catch(e){failed.push(file.name+' — '+e.message)}
     }
     await refresh();report([saved+' uploaded.',...failed].join('\n'),failed.length>0);

@@ -22,3 +22,13 @@ typedef struct {
 
 void layout_reading_menu(uint8_t *pixels, const reading_layout_t *view);
 void layout_contents(uint8_t *pixels, const contents_layout_t *view);
+
+enum { PDF_CONTINUE, PDF_JUMP, PDF_ORIENTATION, PDF_OVERLAP, PDF_INK, PDF_REDRAW,
+       PDF_SETTINGS, PDF_LIBRARY, PDF_ACTIONS };
+typedef struct {
+    const char *name, *notice;
+    unsigned focus, page, count, stop, stops, jump, overlap;
+    bool landscape, fast, editing;
+} pdf_menu_t;
+void layout_pdf_menu(uint8_t *p, const pdf_menu_t *v);
+void layout_pdf_header(uint8_t *pixels, bool wide, const char *progress, unsigned battery);

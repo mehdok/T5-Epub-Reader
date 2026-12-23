@@ -1,3 +1,5 @@
+#include "document_format.h"
+#include "pdf_module.h"
 #include "cache.h"
 #include "settings.h"
 #include "esp_heap_caps.h"
@@ -94,9 +96,8 @@ bool library_resume(const char *path)
     if (count || !path || strncmp(path, BOOK_DIR, strlen(BOOK_DIR)) ||
         strlen(path) >= BOOK_PATH_SIZE) return false;
     const char *name = path + strlen(BOOK_DIR);
-    size_t len = strlen(name);
-    if (len <= 5 || name[0] == '.' || strpbrk(name, "/\\:") ||
-        strcasecmp(name+len-5, ".epub")) return false;
+    if (name[0] == '.' || strpbrk(name, "/\\:") ||
+        !document_name(name)) return false;
     book_id_t id = {0};
     strcpy(id.path, path);
     if (!cache_identity(&id) || !append_book(name)) return false;
@@ -133,7 +134,7 @@ esp_err_t library_rescan(void)
         }
         const char *name = entry->d_name;
         size_t len = strlen(name);
-        if (entry->d_type == DT_DIR || name[0] == '.' || len <= 5 || strcasecmp(name+len-5, ".epub")) continue;
+        if (entry->d_type == DT_DIR || name[0] == '.' || !document_name(name)) continue;
         if (len + strlen(BOOK_DIR) >= BOOK_PATH_SIZE) { partial = true; continue; }
         if (!append_book(name)) {
             err = ESP_ERR_NO_MEM;
@@ -158,7 +159,10 @@ static void ensure_metadata(catalog_entry_t *e)
         return;
     }
     if (e->indexed && size == e->id.size && modified == e->id.modified) return;
-    e->indexed = epub_metadata_read(e->id.path, &e->meta, NULL, NULL) == ESP_OK;
+    if (prepared_pdf(e->id.path)) {
+        e->indexed = pdf_probe(e->id.path,false,NULL);
+        e->meta = (epub_metadata_t){.has_cover=e->indexed, .author="PDF"};
+    } else e->indexed = epub_metadata_read(e->id.path, &e->meta, NULL, NULL) == ESP_OK;
     if (!e->indexed) memset(&e->meta, 0, sizeof(e->meta));
     dirty = true;
 }
@@ -188,6 +192,11 @@ bool library_get_cover(unsigned i, cover_bitmap_t *out)
     ensure_metadata(e);
     if (!e->meta.has_cover) return false;
     if (cache_cover_read(&e->id, out)) return true;
+    if (prepared_pdf(e->id.path)) {
+        if (!pdf_probe(e->id.path,true,out)) return false;
+        cache_cover_write(&e->id,out);
+        return true;
+    }
     char *image = NULL;
     size_t bytes = 0;
     epub_metadata_t meta;

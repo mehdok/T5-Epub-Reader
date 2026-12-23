@@ -1,3 +1,4 @@
+#include "document_format.h"
 #include "layout_module.h"
 #include "rich_layout.h"
 #include "library_layout.h"
@@ -546,7 +547,7 @@ static void book_name(char title[280], const char *name)
 {
     snprintf(title, 280, "%s", name);
     char *ext = strrchr(title, '.');
-    if (ext && ext != title && !strcasecmp(ext, ".epub")) *ext = 0;
+    if (ext && ext != title && document_name(title)) *ext = 0;
     for (char *c = title; *c; ++c) if (*c == '_') *c = ' ';
 }
 
@@ -666,7 +667,7 @@ static void grid_tile(uint8_t *page, const library_layout_t *v, unsigned i)
         if (subtitle && subtitle != title) *subtitle = 0;
     } else book_name(title, v->names[i]);
     const char *author_name = v->authors[i] ? v->authors[i] : "";
-    if (v->chapters[i]) snprintf(progress, sizeof(progress), "Ch. %u", v->chapters[i]);
+    if (v->chapters[i]) snprintf(progress, sizeof(progress), prepared_pdf(v->names[i]) ? "Pg. %u" : "Ch. %u", v->chapters[i]);
     if (v->covers[i]) {
         draw_cover(page, v->covers[i], x, y, true, v->monochrome_covers);
         frame(page, x-1, y-1, 182, 272, 1);
@@ -749,7 +750,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
     if (!v->total) {
         centered(p, v->partial ? "Scan incomplete." : v->missing ? "Cannot read the card." : "Your library is empty.", 270, 406);
         centered(p, v->missing ? "Insert a FAT32 microSD card," : "Choose Wi-Fi to upload a book", 270, 472);
-        centered(p, v->missing ? "then choose Rescan." : "or add EPUBs to /books.", 270, 514);
+        centered(p, v->missing ? "then choose Rescan." : "or add books to /books.", 270, 514);
     }
     for (unsigned i = 0; i < LIBRARY_ROWS && v->first + i < v->total; ++i) {
         int y = 166 + 112 * i;
@@ -771,7 +772,7 @@ void layout_library(uint8_t *p, const library_layout_t *v)
         if (v->hide_progress) {
             if (v->authors[i]) clipped(p, v->authors[i], 113, y+85, 350);
         } else if (v->authors[i] && *v->authors[i]) {
-            if (v->chapters[i]) snprintf(label, sizeof(label), "Ch. %u", v->chapters[i]);
+            if (v->chapters[i]) snprintf(label, sizeof(label), prepared_pdf(v->names[i]) ? "Pg. %u" : "Ch. %u", v->chapters[i]);
             else strcpy(label, "New");
             line_t progress = measure_line(label, 155);
             clipped(p, v->authors[i], 113, y+85, 332-progress.width);
@@ -1076,4 +1077,39 @@ void layout_activity(uint8_t *pixels, reading_orientation_t orientation, bool re
     canvas_draw_line(c, line, (c.width-line.width)/2, top+43);
     canvas_frame(c, left+24, top+62, w-48, 22, 2);
     canvas_ink(c, left+28, top+66, (w-56)*(int)(percent > 100 ? 100 : percent)/100, 14);
+}
+
+void layout_pdf_header(uint8_t *pixels, bool wide, const char *progress, unsigned battery)
+{
+    page_header(canvas(pixels,wide ? LANDSCAPE_RIGHT : PORTRAIT),
+                &(book_header_t){.progress=progress,.battery=battery});
+}
+
+void layout_pdf_menu(uint8_t *p, const pdf_menu_t *v)
+{
+    static const char *const labels[] = {"Continue reading","Go to page","Orientation",
+        "Min. overlap","PDF ink","Refresh page","Settings","Back to library"};
+    static const char *const help[] = {
+        "Resume at this screen within the page.", "Press to edit. Roll to choose a page and press again to open it.",
+        "Landscape fits the width. Portrait shows the entire page.",
+        "Repeat part of the previous screen when scrolling in landscape.",
+        "Fast B/W favors text. Grayscale preserves images and shading.",
+        "Clear shadows and redraw the page.", "Adjust the header, refresh interval and sleep timer.",
+        "Save your place and show the library."
+    };
+    char name[280], status[80], jump[24], overlap[12];
+    book_name(name,v->name);
+    snprintf(status,sizeof(status),"Page %u / %u   ·   View %u / %u",v->page,v->count,v->stop,v->stops);
+    snprintf(jump,sizeof(jump),v->editing ? "[ %u ]" : "%u",v->jump);
+    snprintf(overlap,sizeof(overlap),"%u%%",v->overlap);
+    const char *values[]={">",jump,v->landscape?"Landscape":"Portrait",overlap,
+                          v->fast?"Fast B/W":"Grayscale",">",">",">"};
+    reading_header(p,"PDF");
+    clipped(p,name,MARGIN,161,TEXT_WIDTH);
+    clipped(p,status,MARGIN,210,TEXT_WIDTH);
+    ink(p,MARGIN,251,TEXT_WIDTH,1);
+    for (unsigned i=0;i<PDF_ACTIONS;i++)
+        option_row(p,252+i*56,54,labels[i],values[i],v->focus==i);
+    settings_text(p,v->notice ? v->notice : help[v->focus],741,853);
+    reading_footer(p,false);
 }

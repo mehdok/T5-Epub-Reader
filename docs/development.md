@@ -68,3 +68,20 @@ Check orientation and residual text. Inspect serial logs for PSRAM size, input p
 3. Set Idle sleep to 10 seconds. Check that the port stays visible for 20 seconds on USB. Unplug USB with a battery attached and wait 12 seconds. Tap IO21 once and check that the location stays unchanged. After startup, tap again to advance.
 4. Turn Resume on boot off. Check that Sleep now still returns to the book after wake, while a cold boot opens the library. Confirm the settings survive both.
 5. Keep Wi-Fi mode open beyond the timeout and verify the upload page still works. Measure battery current in sleep on the physical board.
+
+## PDF integration
+
+The [web manager](../components/web_ui/www/index.html) sends EPUBs and prepared books through the same file API. [prepare.js](../components/web_ui/www/prepare.js) renders PDFs in the browser. The ESP32 firmware uses the existing JPEG decoder shared through [image_codec](../components/image_codec/). It has no MuPDF dependency.
+
+The [library manager](../components/library_manager/library_manager.c) indexes both formats and caches PDF page-one thumbnails. The [coordinator](../components/coordinator/coordinator.c) chooses the EPUB or PDF engine when opening a path. Each engine supplies a packed frame and a location. Both use the same event queue, display manager, session, SD checkpoints and sleep path. The coordinator records progress only after a successful display.
+
+The [PDF engine](../components/pdf_module/pdf_module.c) uses two page buffers. Each is 259,200 bytes for portrait or 1,036,800 bytes for landscape. One unpinned task can decode the adjacent page into the spare buffer. The coordinator joins the worker before reusing the file cursor or closing the book. Scrolls within the active page need no file access for rendering. The shared display pipeline adds the battery and handles refresh intervals. See [prepared PDF storage](storage.md#prepared-pdfs).
+
+The host suite covers mixed library scanning, the packed format, invalid records, bounds, navigation and resume. To exercise the embedded web page in Chrome with a local PDF, run the optional loopback test from the project root.
+
+```sh
+npm install --prefix build/browser --no-save --ignore-scripts playwright-core@1.51.1
+NODE_PATH="$PWD/build/browser/node_modules" CHROME="/path/to/chrome" sh tests/pdf_host.sh "/path/to/book.pdf"
+```
+
+The test converts every supplied document in all three modes and passes each upload to the host build of the C decoder. Use files small enough to fit the packed format. It does not test the physical Wi-Fi link or e-paper panel.

@@ -22,7 +22,7 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined -D_POSIX_C_SOURCE
 (cd "$tmp" && ./progress)
 CFLAGS="-g -fsanitize=address,undefined" python3 components/epub_module/tests/run.py
 cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-    -Icomponents/web_ui/private_include components/web_ui/book_files.c tests/host/book_files_test.c \
+    -Icomponents/app_types/include -Icomponents/web_ui/private_include components/web_ui/book_files.c tests/host/book_files_test.c \
     -o "$tmp/book_files"
 "$tmp/book_files"
 cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
@@ -45,3 +45,4 @@ cc -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
     tests/host/screen_clean_test.c -o "$tmp/clean"
 "$tmp/clean"
 sh tests/library_host.sh
+sh tests/pdf_host.sh

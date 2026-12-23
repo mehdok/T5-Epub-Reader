@@ -10,6 +10,9 @@ int main(void)
     assert(!strcmp(name, "A café & B.EPUB"));
     assert(book_decode_name("100%25%20%2B%20more.epub", name));
     assert(!strcmp(name, "100% + more.epub"));
+    assert(book_decode_name("A%20book.EPB",name));
+    assert(!book_decode_name("raw.pdf",name));
+    assert(!book_decode_name("..%2Fescape.epb",name));
     const char *invalid[] = {"", "x", "book.epub.zip", "a%00.epub", "a%2fb.epub",
         "..%5Cbook.epub", ".hidden.epub", " bad.epub", "foo%3A.epub", "a%0Ab.epub",
         "a.epub%", "%0", "%zz.epub", "%C0%AF.epub", "%ED%A0%80.epub",

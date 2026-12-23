@@ -69,3 +69,10 @@
 
 - [ ] Investigate uploading custom fonts through the web interface and storing them on microSD. Compare browser-generated glyphs with on-device font loading. Check format support, memory use, validation and fallback when a font is unavailable.
 - [ ] Review how the book cover and title appear when opening a book.
+
+## PDF reading
+
+- [x] Import PDFs offline through the existing Wi-Fi library, cache first-page thumbnails, and restore each PDF's page and view.
+- [x] Support portrait, scrolling landscape, white-margin trimming at import, grayscale and fast black-and-white display.
+- [ ] Explore zoom and horizontal navigation with the three-way wheel, including multi-column pages.
+- [ ] Extract PDF outlines during import and add shared bookmarks for both formats.

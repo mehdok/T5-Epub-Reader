@@ -9,6 +9,7 @@ The firmware mounts a FAT32 card at `/sdcard`. On a computer, open the card itse
 ├── books/
 │   ├── Dune.epub              Original EPUB
 │   ├── Foundation.epub
+│   ├── Manual.epb             Prepared PDF
 │   └── .upload-12345.part     Temporary web upload
 └── reader/
     ├── session.rd0            Alternating session records
@@ -29,10 +30,10 @@ Names and keys above are examples. The firmware creates records as needed. A sin
 
 | Data | Current behavior |
 | --- | --- |
-| Books | Put EPUBs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` (case insensitive). |
-| Uploads | The web server writes a hidden part file, flushes it, checks the first chapter and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
+| Books | Put EPUBs and prepared PDFs directly under `books/`. The device ignores subdirectories, dot files and extensions other than `.epub` and `.epb` (case insensitive). |
+| Uploads | The web server writes a hidden part file, flushes it, checks the first chapter or PDF index and first page and renames it to the final name. An interrupted transfer may leave a part file. Remove abandoned part files only with the device off. |
 | Session | The current v9 record holds the selected path, reading or library state, resume preference, idle timeout, menu and book refresh settings, global typography, library preferences, reading orientation and header choices. Version 9 appends a 32-bit flag before the CRC (0 Auto, 1 Off) for the busy indicator. Older records default to Auto. Version 8 adds three 32-bit values for progress, battery and chapter title before the CRC. The reader maps progress ID 3 to Off and all other valid IDs to On. It saves (3, 3, 0) for Off and (0, 0, 0) for On. Older versions default to On. Version 7 appends a 32-bit orientation field before the CRC (0 portrait, 1 landscape left, 2 landscape right). Versions 1–6 open in portrait. Sessions from versions 1–5 default to List, grayscale covers, filename order and visible progress. |
-| Per-book progress | Each v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
+| Per-book progress | Each EPUB v1 record stores a zero-based linear spine index and a 32-bit byte offset. Bit 31 identifies nonzero offsets in the rich chapter stream. The lower bits locate the passage. Repagination uses that offset to find the passage. |
 | Temporary data | Rendered pages live in RAM. The card caches parsed chapters with section offsets, metadata, thumbnails, contents and grayscale figures. |
 
 [Settings storage](../components/settings/settings.c) alternates slots by sequence number, flushes writes and checks the CRC on load. The highest valid sequence wins. Keep both slots so the older one can recover a torn write. These are binary firmware records. Editing them as text can invalidate them.
@@ -84,7 +85,7 @@ Figure files can take considerably more space than covers. Delete just `reader/c
 
 ### Library covers
 
-Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 180 × 270 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values into one output row at a time. JPEG and other PNG formats use the [vendored C decoder](../components/library_manager/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon or a generated cover in Grid.
+Cover resources are limited to 2 MiB encoded and 4,096 pixels on either side. The [streaming PNG decoder](../components/library_manager/cover_png.c) handles non-interlaced 8-bit RGB and RGBA covers at least 180 × 270 pixels, up to 5 million pixels. It keeps two scanlines and a 32 KiB decompression window, accumulating grayscale values into one output row at a time. JPEG and other PNG formats use the [vendored C decoder](../components/image_codec/third_party/README.md) with a 2.2 million pixel limit. Unsupported artwork or insufficient memory results in a book icon or a generated cover in Grid.
 
 Version 1 cover files are replaced on demand. The index, contents and progress files remain compatible. The cache stores 16 shades of gray. List downsamples the grid artwork to 56 × 84. Dithered applies Floyd–Steinberg dithering at the selected display size. Switching modes reuses the same cache. A failed decode leaves no thumbnail file, so the reader retries when the library reloads.
 
@@ -99,3 +100,17 @@ To rebuild, power off the reader and delete **only `reader/cache/`** on a comput
 Run `sh tests/library_host.sh 5000` with a C17 compiler, sanitizers, Python 3 and zlib. The test creates hard links to a tiny fixture in a temporary directory. It exercises empty, 64, 65, 100, 500, 1,000 and 5,000-book catalogs. On the development Mac, one 5,000-entry run took 740 ms to scan, sort by title and save the cold index, 24 ms to rescan with the index, 39 ms to validate and sort by author and 4 ms to search for a missing term. These host timings exclude physical microSD access, the ESP32 memory guard and panel refresh.
 
 For hardware measurements, record the serial scan time, time until the first five rows appear, free PSRAM and wake-to-page time. Compare an empty cache with a repeat visit to the same rows. Confirm the selected book and chapter survive reboot, a web upload beyond 64 books, a rescan and a cache rebuild.
+
+## Prepared PDFs
+
+The [PDF module](../components/pdf_module/) consumes the PDF lab whole-book format. The common header contains four ASCII bytes, a little-endian uint32 page count and one little-endian uint32 length per page. Page data follows in order. The reader bounds the count, accumulates offsets and checks the final offset against file size before seeking. One JPEG may occupy at most 1 MiB.
+
+| Magic | Page payload |
+| --- | --- |
+| JPG3 | Little-endian uint32 height from 540 to 2,160, then one to four strips. Each strip has a little-endian uint32 JPEG length followed by JPEG bytes. Only the declared rows are visible. |
+| JPG2 | One 540 × 960 JPEG. |
+| EPD2 | One 259,200-byte frame in native panel order. |
+
+Each JPEG decodes to 960 × 540 native pixels after rotation. The browser pre-rotates landscape strips to compensate. A single cover thumbnail is derived from page one. Original PDF bytes and embedded fonts stay on the importing device.
+
+The existing alternating v1 records store the zero-based PDF page in `chapter`. In `offset`, the high 16 bits are 0x5044, bits 0–3 store the zero-based stop, bit 4 selects landscape, bit 5 selects binary ink and bits 6–7 store overlap in tens of percent. These fields are interpreted only for .epb paths. The session format stays at v9.

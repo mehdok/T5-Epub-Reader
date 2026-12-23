@@ -1,3 +1,5 @@
+#include "pdf_module.h"
+#include "document_format.h"
 #include "coordinator.h"
 #include "coordinator_events.h"
 #include "idle_sleep.h"
@@ -199,9 +201,45 @@ static void finish_deferred_scan(void)
     focus = library_count() ? selected % library_slots() : LIB_RESCAN;
 }
 
+static bool pdf_menu_open;
+static pdf_menu_t pdf_menu;
+
+static esp_err_t draw_pdf(int direction, int64_t start, display_action_t action)
+{
+    bool header=session.header.progress!=PROGRESS_HIDDEN;
+    pdf_set_header(header);
+    pdf_view_t v=pdf_view();
+    uint8_t *pixels=display_manager_slot(0);
+    pdf_render(pixels);
+    if (header) {
+        char label[64];
+        if (v.last) snprintf(label,sizeof(label),"%u / %u   ·   View %u / %u",v.page,v.count,v.stop+1,v.last+1);
+        else snprintf(label,sizeof(label),"%u / %u",v.page,v.count);
+        layout_pdf_header(pixels,v.landscape,label,session.header.battery);
+        if (v.fast) layout_monochrome(pixels);
+    }
+    display_manager_submit_view(0,start,DISPLAY_BOOK,(display_options_t){
+        .orientation=v.landscape ? LANDSCAPE_RIGHT : PORTRAIT,
+        .battery=header ? session.header.battery : BATTERY_HIDDEN,
+        .limit=page_limit(&session,CONFIG_READER_PARTIAL_LIMIT),
+        .mode=v.fast ? PARTIAL_FAST : PARTIAL_REDUCED,.action=action});
+    esp_err_t result=display_manager_wait();
+    if (result==ESP_OK) {
+        reading=true;
+        pdf_menu_open=false;
+        shown=pdf_position();
+        library_progress_changed(selected);
+        remember_view();
+        pdf_prefetch(direction);
+    }
+    return result;
+}
+
 static void show_library(int64_t start)
 {
     report_activity("Loading library...", 0);
+    pdf_close();
+    pdf_menu_open=false;
     app_reader_close();
     finish_deferred_scan();
     apply_library_preferences();
@@ -259,6 +297,7 @@ static void cache_page(unsigned slot, int relative)
 
 static esp_err_t draw_page(int direction, int64_t start, display_action_t action)
 {
+    if (pdf_active()) return draw_pdf(direction,start,action);
     if (!direction || app_reader_position().chapter != shown.chapter) {
         memset(cached, 0, sizeof(cached));
     } else {
@@ -305,6 +344,13 @@ static bool open_selected(int64_t start)
     report_activity("Opening book...", 0);
     focus = selected % library_slots();
     const char *path = library_path(selected);
+    if (prepared_pdf(path)) {
+        report_activity("Opening PDF...",0);
+        if (!pdf_open(path,settings_load(path),session.header.progress!=PROGRESS_HIDDEN)) return false;
+        if (draw_pdf(1,start,DISPLAY_AUTO)==ESP_OK) return true;
+        pdf_close();
+        return false;
+    }
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
     esp_err_t err = app_reader_open(path, settings_load(path), style, session.orientation);
@@ -354,8 +400,8 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
         "Open the last book on startup. Each book keeps its place.",
         "Full clears and redraws every page in grayscale.",
         "After this many partial turns the next page gets a full refresh.",
-        "Preview fonts. Choose Apply to all books to save.",
-        "Rotate pages and images for all books. Menus stay upright.",
+        "Preview fonts. Choose Apply to all EPUBs to save.",
+        "Rotate EPUB pages. Use the PDF menu for fixed pages.",
         "Show chapter, page and battery bars while reading.",
         "Choose the view, covers, book order and progress labels.",
         "Standard uses four local cleaning cycles for menus.",
@@ -428,7 +474,7 @@ static esp_err_t render_settings(int64_t start, display_action_t action, const c
     if (notice) view.help = notice;
     memset(cached, 0, sizeof(cached));
     if (controls.preview) {
-        layout_typography(display_manager_slot(0), &preview, reading ? app_reader_sample() : NULL);
+        layout_typography(display_manager_slot(0), &preview, reading && !pdf_active() ? app_reader_sample() : NULL);
         // Keep the selected threshold intact even if menu navigation uses Fast.
         if (!style_ink(preview.choice, preview.fast)) options.limit = 0;
         display_manager_submit_view(0, start, DISPLAY_TYPOGRAPHY, options);
@@ -526,6 +572,7 @@ static void show_navigation(int64_t start, const char *notice)
 
 static void reflow_book(void)
 {
+    if (pdf_active()) return;
     reading_style_t style;
     book_style(&session, CONFIG_READER_PARTIAL_LIMIT, style);
     app_reader_reflow(style, session.orientation);
@@ -564,7 +611,7 @@ static void enter_sleep(bool manual)
         if (menu) message("No wake button available or a button is held.", "Sleep cancelled", esp_timer_get_time());
         return;
     }
-    if (reading && (menu || nav.view != BOOK_PAGE)) {
+    if (reading && (menu || pdf_menu_open || nav.view != BOOK_PAGE)) {
         // Never leave temporary navigation or an uncommitted destination on the panel.
         reflow_book();
         if (draw_page(0, esp_timer_get_time(), DISPLAY_AUTO) != ESP_OK) return;
@@ -581,9 +628,12 @@ static void enter_sleep(bool manual)
         display_activity_enable(!session.hide_busy);
         return;
     }
+    bool was_pdf=pdf_active();
+    if (was_pdf) pdf_close();
     err = storage_unmount();
     if (err != ESP_OK) {
         display_activity_enable(!session.hide_busy);
+        if (was_pdf && !open_selected(esp_timer_get_time())) show_library(esp_timer_get_time());
         ESP_LOGE(TAG, "Card unmount failed: %s", esp_err_to_name(err));
         return;
     }
@@ -780,6 +830,76 @@ static void handle_navigation(app_event_t e)
     show_navigation(start, NULL);
 }
 
+static void show_pdf_menu(int64_t start, const char *notice)
+{
+    pdf_view_t v=pdf_view();
+    if (!pdf_menu_open) pdf_menu=(pdf_menu_t){.jump=v.page};
+    pdf_menu_open=true;
+    pdf_menu.name=library_path(selected)+strlen(BOOK_DIR);
+    pdf_menu.notice=notice;
+    pdf_menu.page=v.page;
+    pdf_menu.count=v.count;
+    pdf_menu.stop=v.stop+1;
+    pdf_menu.stops=v.last+1;
+    pdf_menu.overlap=v.overlap;
+    pdf_menu.landscape=v.landscape;
+    pdf_menu.fast=v.fast;
+    layout_pdf_menu(display_manager_slot(0),&pdf_menu);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(present_menu(DISPLAY_READING_MENU,start,display_options(DISPLAY_AUTO)));
+}
+
+static void handle_pdf(app_event_t e)
+{
+    int64_t start=e.accepted_us;
+    pdf_view_t v=pdf_view();
+    int step=e.key==KEY_NEXT ? 1 : e.key==KEY_PREV ? -1 : 0;
+    bool force=e.key==KEY_WEB;
+    if (e.key==KEY_SETTINGS) { open_settings(start); return; }
+    if (!pdf_menu_open) {
+        if (e.key==KEY_SELECT) { show_pdf_menu(start,NULL); return; }
+        if (e.key==KEY_BACK) {
+            if (checkpoint()) show_library(start);
+            else show_pdf_menu(start,"Cannot save your place. Check the card.");
+            return;
+        }
+        if ((step<0 && v.page==1 && !v.stop) ||
+            (step>0 && v.page==v.count && v.stop==v.last)) return;
+    } else if (step) {
+        if (pdf_menu.editing) {
+            if ((step>0 && pdf_menu.jump<v.count) || (step<0 && pdf_menu.jump>1))
+                pdf_menu.jump+=step;
+        } else pdf_menu.focus=(pdf_menu.focus+PDF_ACTIONS+step)%PDF_ACTIONS;
+        show_pdf_menu(start,NULL);
+        return;
+    } else if (e.key==KEY_SELECT) {
+        switch (pdf_menu.focus) {
+        case PDF_LIBRARY:
+            if (checkpoint()) show_library(start);
+            else show_pdf_menu(start,"Cannot save your place. Check the card.");
+            return;
+        case PDF_SETTINGS: open_settings(start); return;
+        case PDF_JUMP:
+            pdf_menu.editing=!pdf_menu.editing;
+            if (pdf_menu.editing) { show_pdf_menu(start,NULL); return; }
+            v.page=pdf_menu.jump;
+            v.stop=0;
+            break;
+        case PDF_OVERLAP: v.overlap=(v.overlap+10)%30; break;
+        case PDF_ORIENTATION: v.landscape=!v.landscape; break;
+        case PDF_INK: v.fast=!v.fast; break;
+        case PDF_REDRAW: force=true; break;
+        default: break;
+        }
+    }
+    report_activity("Loading PDF page...",0);
+    if (!pdf_navigate(step,v)) {
+        show_pdf_menu(start,"Cannot read this page. Your previous page is still available.");
+        return;
+    }
+    if (draw_pdf(step,start,force ? DISPLAY_FORCE : DISPLAY_AUTO)!=ESP_OK)
+        show_library(esp_timer_get_time());
+}
+
 static void handle(app_event_t e)
 {
     // Do not touch the card until httpd_stop has joined the server task.
@@ -797,6 +917,7 @@ static void handle(app_event_t e)
         handle_settings(e);
         return;
     }
+    if (pdf_active()) { handle_pdf(e); return; }
     if (nav.view != BOOK_PAGE) {
         handle_navigation(e);
         return;
@@ -866,7 +987,7 @@ static void handle(app_event_t e)
         focus = 0;
         show_library(e.accepted_us);
     } else if (selected < library_count() && !open_selected(e.accepted_us)) {
-        message("Cannot open this EPUB.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
+        message("Cannot open this book.\nChoose another book or rescan the card.", "Open failed", e.accepted_us);
     }
 }
 

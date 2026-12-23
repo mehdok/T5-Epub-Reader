@@ -1,6 +1,6 @@
 # Reader guide
 
-[Build and flash](../README.md#get-started) · [Buttons](#buttons) · [Library](#library) · [Wi-Fi](#transfer-books-over-wi-fi) · [Reading](#reading-menu-and-contents) · [Settings](#settings) · [Sleep](#sleep-and-wake) · [EPUB limits](#current-limits)
+[Build and flash](../README.md#get-started) · [Buttons](#buttons) · [Library](#library) · [Wi-Fi](#transfer-books-over-wi-fi) · [PDF](#reading-pdfs) · [EPUB](#reading-menu-and-contents) · [Settings](#settings) · [Sleep](#sleep-and-wake) · [EPUB limits](#current-limits)
 
 ## Buttons
 
@@ -32,7 +32,7 @@ To enable Grid, open **Settings → Library → View**, press once to switch fro
 | View | List | [List](library-screen.png) shows five rows. Grid shows four 180 × 270 covers in two rows, with longer captions when only one row is needed. |
 | Cover quality | Grayscale | Keep 16 gray levels or select Dithered for black and white dots. This works independently of Menu refresh. |
 | Sort by | Filename | Cycle through Filename, Title and Author. The first metadata sort can take longer because it checks the entire catalog. |
-| Show progress | On | Show or hide New and saved chapter labels. Reading positions are saved either way. |
+| Show progress | On | Show or hide New, EPUB chapter and PDF page labels. Reading positions are saved either way. |
 
 Grid uses a black selection border. The wheel moves across each row from left to right, then through the available page controls and tools. Missing titles fall back to cleaned filenames. A missing cover gets a generated title card in Grid and a book icon in List. Older thumbnails rebuild from the EPUB when first displayed. The [offline preview](grid/README.md) uses the firmware renderer.
 
@@ -48,12 +48,26 @@ The ESP-IDF 5.5.1 FatFs configuration has GPT partition discovery disabled (`FF_
 2. Select **Wi-Fi** in the library. You can also hold GPIO21 or the wheel centre for 4 seconds and release.
 3. Join the **Reader-XXXX** Wi-Fi network using the fresh password on the e-paper display. Stay connected if the phone reports no internet. Only one device can join at a time.
 4. Type the displayed HTTP address into a browser, normally **http://192.168.4.1**. The reader serves the entire page locally. No router, app or cloud service is needed.
-5. Drop files or choose multiple EPUBs. The page shows progress, filenames and sizes. Search, download, rename or delete books. Renaming changes the progress key. A confirmed deletion permanently removes the EPUB.
+5. Drop files or choose EPUBs, PDFs or prepared .epb files. The page shows progress, filenames and sizes. Search, download, rename or delete books. Renaming changes the progress key. A confirmed deletion permanently removes the book from the card.
 6. Wait for the upload summary or download to finish. Press any reader button to stop the server, turn off Wi-Fi and rescan the card.
 
 The password grants full access to the book manager for this session. Keep it private. The network uses WPA2 and the local page uses HTTP. Transfer mode remains on until you exit or reset the reader. A phone may remember the old password on the next visit. Forget the network and rejoin with the new password if needed.
 
-Uploads run sequentially, with a 32 MiB limit per EPUB. Names must be valid FAT filenames ending in .epub, at most 255 UTF-8 bytes. The server stages each upload in a hidden .part file and checks the first spine chapter with the reader parser before renaming it. It rejects duplicate destinations. A power loss may leave a .part file. Remove leftover files manually with a card reader while the device is off. Do not remove the card during transfers.
+Uploads run sequentially, with a 32 MiB limit per EPUB and 128 MiB per prepared PDF. Card filenames must be valid FAT names ending in .epub or .epb and at most 255 UTF-8 bytes. The server stages each upload in a hidden .part file and checks the first EPUB chapter or the PDF index and first page before renaming it. It rejects duplicate destinations. A power loss may leave a .part file. Remove leftover files manually with a card reader while the device is off. Do not remove the card during transfers.
+
+## Reading PDFs
+
+Choose a trusted, unencrypted PDF in the Wi-Fi library. Your browser renders it offline using the PDF.js worker served by the reader. Both the source and converted book must fit within 128 MiB. The limit is 8,192 pages. A large book can require considerable browser memory. Keep the tab open and connected until the upload summary appears.
+
+- **Landscape · fit width** produces 960-pixel-wide pages. White margins are trimmed during conversion by default. Disable trimming to preserve faint borders or consistent page scale. Very tall pages shrink to fit 2,160 rows.
+- **Portrait · JPEG** fits each page to 540 × 960 pixels for smaller transfers. **Portrait · 4-bit** stores exact grayscale frames at 259,200 bytes per page.
+- Keep the original file. The reader stores and downloads a prepared `.epb` file with the same base name. A raw PDF copied to the card will be ignored. To reuse PDF lab books, copy `/pdf_lab/book-XXXXXXXX.epb` to `/books/` with the board powered off. Rename the copy before reading. Lab positions stay separate.
+
+Open the book in the library. Wheel Down advances by one screen. At the bottom it goes to the top of the next page. Wheel Up retraces those steps. The header shows the page, the view within that page and the battery. Turn off Header in Settings to use the whole screen. IO21 uses the same timings as EPUB reading.
+
+Press the wheel to open the portrait PDF menu. **Go to page** lets you roll to a page number and press to open it. **Orientation** switches between full-page portrait and scrolling landscape. **Min. overlap** cycles through 0%, 10% and 20%. The final view ends at the page bottom. **PDF ink** switches between grayscale and fast black and white. For fast text scrolling, enable partial page turns in Settings and select Fast B/W in the PDF menu. Full page refresh in Settings always forces a clean redraw of changed pages. Hold the wheel for one second to go back.
+
+The reader saves each PDF's page, view, orientation, overlap and ink alongside EPUB progress. PDF pages are fixed images. Typography, links and chapter navigation apply to EPUBs. PDF outlines, search and free zoom are outside this version.
 
 ## Reading menu and contents
 
@@ -130,7 +144,7 @@ Open **Settings → Reading → Typography** while reading to start at the first
 
 **Auto** uses Mono 8 for Fast page turns and grayscale for Full and Reduced flash. Choose Mono 6, 8 or 10 to keep monochrome text in any refresh mode. Mono 6 makes strokes lighter and Mono 10 makes them darker. The default style is Libre Baskerville Regular at 27 px with 36 px line spacing, 34 px margins and Auto ink.
 
-The reader saves one style for all books. Each book keeps its own chapter and text offset. When a change moves the page boundaries, the reader displays the page containing the saved passage. The page number and first line may change. Turning a page sets the next reading position. Unapplied changes are discarded on cancel or sleep.
+The reader saves one style for all EPUBs. Each book keeps its own chapter and text offset. When a change moves the page boundaries, the reader displays the page containing the saved passage. The page number and first line may change. Turning a page sets the next reading position. Unapplied changes are discarded on cancel or sleep.
 
 The [font converter and licenses](../components/layout_module/fonts/) accompany the generated bitmap tables. Normal builds require no font tooling. To regenerate from the [Google Fonts repository](https://github.com/google/fonts), run `sh components/layout_module/fonts/generate.sh` with FreeType, pkg-config, curl and shasum installed. The script verifies the downloaded files against the recorded hashes. The added tables cover printable ASCII and selected punctuation and symbols. Missing glyphs appear as question marks.
 
