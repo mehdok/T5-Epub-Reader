@@ -215,11 +215,11 @@ static esp_err_t draw_pdf(int direction, int64_t start, display_action_t action)
         char label[64];
         if (v.last) snprintf(label,sizeof(label),"%u / %u   ·   View %u / %u",v.page,v.count,v.stop+1,v.last+1);
         else snprintf(label,sizeof(label),"%u / %u",v.page,v.count);
-        layout_pdf_header(pixels,v.landscape,label,session.header.battery);
+        layout_pdf_header(pixels,v.orientation,label,session.header.battery);
         if (v.fast) layout_monochrome(pixels);
     }
     display_manager_submit_view(0,start,DISPLAY_BOOK,(display_options_t){
-        .orientation=v.landscape ? LANDSCAPE_RIGHT : PORTRAIT,
+        .orientation=v.orientation,
         .battery=header ? session.header.battery : BATTERY_HIDDEN,
         .limit=page_limit(&session,CONFIG_READER_PARTIAL_LIMIT),
         .mode=v.fast ? PARTIAL_FAST : PARTIAL_REDUCED,.action=action});
@@ -346,7 +346,8 @@ static bool open_selected(int64_t start)
     const char *path = library_path(selected);
     if (prepared_pdf(path)) {
         report_activity("Opening PDF...",0);
-        if (!pdf_open(path,settings_load(path),session.header.progress!=PROGRESS_HIDDEN)) return false;
+        reading_orientation_t preferred=session.pdf_orientation ? session.pdf_orientation-1 : ORIENTATION_COUNT;
+        if (!pdf_open(path,settings_load(path),session.header.progress!=PROGRESS_HIDDEN,preferred)) return false;
         if (draw_pdf(1,start,DISPLAY_AUTO)==ESP_OK) return true;
         pdf_close();
         return false;
@@ -842,7 +843,7 @@ static void show_pdf_menu(int64_t start, const char *notice)
     pdf_menu.stop=v.stop+1;
     pdf_menu.stops=v.last+1;
     pdf_menu.overlap=v.overlap;
-    pdf_menu.landscape=v.landscape;
+    pdf_menu.orientation=orientations[v.orientation];
     pdf_menu.fast=v.fast;
     layout_pdf_menu(display_manager_slot(0),&pdf_menu);
     ESP_ERROR_CHECK_WITHOUT_ABORT(present_menu(DISPLAY_READING_MENU,start,display_options(DISPLAY_AUTO)));
@@ -885,7 +886,7 @@ static void handle_pdf(app_event_t e)
             v.stop=0;
             break;
         case PDF_OVERLAP: v.overlap=(v.overlap+10)%30; break;
-        case PDF_ORIENTATION: v.landscape=!v.landscape; break;
+        case PDF_ORIENTATION: v.orientation=(v.orientation+1)%ORIENTATION_COUNT; break;
         case PDF_INK: v.fast=!v.fast; break;
         case PDF_REDRAW: force=true; break;
         default: break;
@@ -895,6 +896,10 @@ static void handle_pdf(app_event_t e)
     if (!pdf_navigate(step,v)) {
         show_pdf_menu(start,"Cannot read this page. Your previous page is still available.");
         return;
+    }
+    if (pdf_menu_open && e.key==KEY_SELECT && pdf_menu.focus==PDF_ORIENTATION) {
+        session.pdf_orientation=v.orientation+1;
+        pending_session=true;
     }
     if (draw_pdf(step,start,force ? DISPLAY_FORCE : DISPLAY_AUTO)!=ESP_OK)
         show_library(esp_timer_get_time());

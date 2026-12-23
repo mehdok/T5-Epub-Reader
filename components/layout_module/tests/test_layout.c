@@ -1,3 +1,5 @@
+#include "reading_layout.h"
+#include "rich_layout.h"
 #include "typography.h"
 #include "layout_module.h"
 
@@ -175,10 +177,27 @@ static void test_typography(void)
     assert(guarded_page[0] == 0x31 && guarded_page[LAYOUT_PAGE_BYTES + 1] == 0x73);
 }
 
+static void test_pdf_header_rotation(void)
+{
+    uint8_t *page=guarded_page+1;
+    memset(page,255,LAYOUT_PAGE_BYTES);
+    memset(other_page,255,LAYOUT_PAGE_BYTES);
+    layout_pdf_header(page,LANDSCAPE_RIGHT,"18 / 260",BATTERY_BARS);
+    layout_pdf_header(other_page,LANDSCAPE_LEFT,"18 / 260",BATTERY_BARS);
+    layout_book_battery(page,3900,LANDSCAPE_RIGHT);
+    layout_book_battery(other_page,3900,LANDSCAPE_LEFT);
+    assert(memcmp(page,other_page,LAYOUT_PAGE_BYTES)!=0);
+    for (unsigned i=0;i<LAYOUT_PAGE_BYTES;i++) {
+        uint8_t pair=page[i];
+        assert(other_page[LAYOUT_PAGE_BYTES-1-i]==(uint8_t)((pair>>4)|(pair<<4)));
+    }
+}
+
 int main(void)
 {
     test_packed_portrait();
     test_battery();
+    test_pdf_header_rotation();
     test_typography();
     test_text_equivalence();
     test_page_boundaries();

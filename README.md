@@ -13,7 +13,7 @@ Read DRM-free EPUBs and PDFs on the **LilyGO T5 4.7-inch ESP32-S3** with the non
 ## Reading features
 
 - Browse a list or cover grid, sort by title, author or filename, and resume each book where you left off.
-- [Import PDFs](docs/user-guide.md#reading-pdfs) in your browser. Scroll landscape pages in overlapping steps or see a full page in portrait.
+- [Import PDFs](docs/user-guide.md#reading-pdfs) in your browser. Scroll in either landscape direction or see a full page in portrait. Change orientation in the PDF menu without reimporting.
 - Read EPUBs in portrait or landscape. Adjust font and spacing, and toggle the chapter, page and battery [header](docs/user-guide.md#reading-header).
 - Jump through the table of contents, follow internal links and zoom in on JPEG and PNG diagrams.
 - Choose fast monochrome page turns or grayscale text. Set separate refresh intervals for pages and menus to control ghosting.

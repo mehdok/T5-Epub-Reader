@@ -1079,9 +1079,9 @@ void layout_activity(uint8_t *pixels, reading_orientation_t orientation, bool re
     canvas_ink(c, left+28, top+66, (w-56)*(int)(percent > 100 ? 100 : percent)/100, 14);
 }
 
-void layout_pdf_header(uint8_t *pixels, bool wide, const char *progress, unsigned battery)
+void layout_pdf_header(uint8_t *pixels, reading_orientation_t orientation, const char *progress, unsigned battery)
 {
-    page_header(canvas(pixels,wide ? LANDSCAPE_RIGHT : PORTRAIT),
+    page_header(canvas(pixels,orientation),
                 &(book_header_t){.progress=progress,.battery=battery});
 }
 
@@ -1091,7 +1091,7 @@ void layout_pdf_menu(uint8_t *p, const pdf_menu_t *v)
         "Min. overlap","PDF ink","Refresh page","Settings","Back to library"};
     static const char *const help[] = {
         "Resume at this screen within the page.", "Press to edit. Roll to choose a page and press again to open it.",
-        "Landscape fits the width. Portrait shows the entire page.",
+        "Choose portrait, left or right. New PDFs follow this choice.",
         "Repeat part of the previous screen when scrolling in landscape.",
         "Fast B/W favors text. Grayscale preserves images and shading.",
         "Clear shadows and redraw the page.", "Adjust the header, refresh interval and sleep timer.",
@@ -1102,7 +1102,7 @@ void layout_pdf_menu(uint8_t *p, const pdf_menu_t *v)
     snprintf(status,sizeof(status),"Page %u / %u   ·   View %u / %u",v->page,v->count,v->stop,v->stops);
     snprintf(jump,sizeof(jump),v->editing ? "[ %u ]" : "%u",v->jump);
     snprintf(overlap,sizeof(overlap),"%u%%",v->overlap);
-    const char *values[]={">",jump,v->landscape?"Landscape":"Portrait",overlap,
+    const char *values[]={">",jump,v->orientation,overlap,
                           v->fast?"Fast B/W":"Grayscale",">",">",">"};
     reading_header(p,"PDF");
     clipped(p,name,MARGIN,161,TEXT_WIDTH);

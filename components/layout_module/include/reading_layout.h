@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include "reading_orientation.h"
 #include <stdint.h>
 
 enum { READ_CONTINUE, READ_CONTENTS, READ_TYPE, READ_ITEMS, READ_ORIENTATION, READ_REFRESH, READ_SETTINGS, READ_LIBRARY, READ_COUNT };
@@ -28,7 +29,8 @@ enum { PDF_CONTINUE, PDF_JUMP, PDF_ORIENTATION, PDF_OVERLAP, PDF_INK, PDF_REDRAW
 typedef struct {
     const char *name, *notice;
     unsigned focus, page, count, stop, stops, jump, overlap;
-    bool landscape, fast, editing;
+    const char *orientation;
+    bool fast, editing;
 } pdf_menu_t;
 void layout_pdf_menu(uint8_t *p, const pdf_menu_t *v);
-void layout_pdf_header(uint8_t *pixels, bool wide, const char *progress, unsigned battery);
+void layout_pdf_header(uint8_t *pixels, reading_orientation_t orientation, const char *progress, unsigned battery);

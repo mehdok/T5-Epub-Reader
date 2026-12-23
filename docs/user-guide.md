@@ -65,7 +65,7 @@ Choose a trusted, unencrypted PDF in the Wi-Fi library. Your browser renders it 
 
 Open the book in the library. Wheel Down advances by one screen. At the bottom it goes to the top of the next page. Wheel Up retraces those steps. The header shows the page, the view within that page and the battery. Turn off Header in Settings to use the whole screen. IO21 uses the same timings as EPUB reading.
 
-Press the wheel to open the portrait PDF menu. **Go to page** lets you roll to a page number and press to open it. **Orientation** switches between full-page portrait and scrolling landscape. **Min. overlap** cycles through 0%, 10% and 20%. The final view ends at the page bottom. **PDF ink** switches between grayscale and fast black and white. For fast text scrolling, enable partial page turns in Settings and select Fast B/W in the PDF menu. Full page refresh in Settings always forces a clean redraw of changed pages. Hold the wheel for one second to go back.
+Press the wheel to open the portrait PDF menu. **Go to page** lets you roll to a page number and press to open it. **Orientation** cycles through Portrait, Landscape left and Landscape right. Turn the device in the named direction from portrait. Switching sides preserves your scroll position on the same page. This works with existing imports. Your last explicit choice becomes the default for PDFs without a checkpoint. Previously opened PDFs keep their own orientation. **Min. overlap** cycles through 0%, 10% and 20%. The final view ends at the page bottom. **PDF ink** switches between grayscale and fast black and white. For fast text scrolling, enable partial page turns in Settings and select Fast B/W in the PDF menu. Full page refresh in Settings always forces a clean redraw of changed pages. Hold the wheel for one second to go back.
 
 The reader saves each PDF's page, view, orientation, overlap and ink alongside EPUB progress. PDF pages are fixed images. Typography, links and chapter navigation apply to EPUBs. PDF outlines, search and free zoom are outside this version.
 
@@ -102,7 +102,7 @@ Select **Settings** in the library or hold IO21 or the wheel centre for 6 second
 | Page refresh | Full | Choose Full for grayscale with a full clear, Reduced flash for grayscale with one local cleaning cycle, or Fast for experimental black-and-white turns. |
 | Full refresh after (Reading) | 10 pages | Choose 1, 3, 5, 10 or 20 partial turns. The following changed page gets a full refresh. Full mode shows Always and skips this row. |
 | [Header](#reading-header) | On | Show or hide chapter, page and battery bars. |
-| Orientation | Portrait | Sets the reading direction for every book and the image viewer. The reading menu changes this same setting. The library, menus, contents and typography preview stay in portrait. |
+| Orientation | Portrait | Sets the reading direction for EPUBs and the image viewer. PDFs have their own Orientation control in the PDF menu. The library, menus, contents and typography preview stay in portrait. |
 | Typography | Libre Baskerville, 27 px | Preview the current page or a built-in English sample. Choose Apply to all books to save. |
 | Library | List | Choose the view, cover quality, sort order and progress labels. |
 | Menu refresh | Standard | Press to cycle through Standard (four local cleaning cycles), Reduced flash (one local cycle), Fast (experimental monochrome) and Full (full redraw for every change). |

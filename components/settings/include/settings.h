@@ -29,6 +29,7 @@ typedef struct {
     uint32_t orientation;
     header_preferences_t header;
     uint32_t hide_busy;
+    uint32_t pdf_orientation; // Zero inherits the import, otherwise reading_orientation_t + 1.
 } reader_session_t;
 
 reader_session_t settings_load_session(void);

@@ -236,5 +236,26 @@ int main(void)
     assert(settings_save_session(&boot) == ESP_OK && settings_load_session().hide_busy);
     boot.hide_busy = 2;
     assert(settings_save_session(&boot) == ESP_FAIL);
+    typedef struct {
+        uint32_t version, sequence;
+        uint8_t payload[offsetof(reader_session_t, pdf_orientation)];
+        uint32_t crc;
+    } v9_record_t;
+    boot=settings_load_session();
+    v9_record_t v9={.version=9,.sequence=119};
+    memcpy(v9.payload,&boot,sizeof(v9.payload));
+    v9.crc=esp_rom_crc32_le(0,(const uint8_t *)&v9,offsetof(v9_record_t,crc));
+    legacy=fopen("reader/session.rd1","wb");
+    assert(legacy && fwrite(&v9,sizeof(v9),1,legacy)==1 && !fclose(legacy));
+    restored=settings_load_session();
+    assert(!restored.pdf_orientation && !memcmp(&boot,&restored,sizeof(boot)));
+    for (unsigned i=0;i<ORIENTATION_COUNT;i++) {
+        boot.pdf_orientation=i+1;
+        assert(settings_save_session(&boot)==ESP_OK);
+        restored=settings_load_session();
+        assert(restored.pdf_orientation==i+1 && restored.orientation==boot.orientation);
+    }
+    boot.pdf_orientation=ORIENTATION_COUNT+1;
+    assert(settings_save_session(&boot)==ESP_FAIL);
     puts("Session migration, display preferences and failed save retry passed");
 }

@@ -20,6 +20,8 @@ static book_file_t file;
 static pdf_view_t view;
 static page_t current, spare;
 static bool header;
+// Keep the landscape stop while looking at the same page in portrait.
+static unsigned landscape_stop;
 
 static bool decode(page_t *slot, unsigned page)
 {
@@ -91,16 +93,19 @@ void pdf_close(void)
     view=(pdf_view_t){0};
 }
 
-bool pdf_open(const char *path, location_t saved, bool show_header)
+bool pdf_open(const char *path, location_t saved, bool show_header, reading_orientation_t preferred)
 {
     pdf_close();
     if (!book_file_open(&file,path)) return false;
     header=show_header;
-    view=(pdf_view_t){.page=1,.count=file.count,.landscape=file.wide,.overlap=10};
+    if (preferred==ORIENTATION_COUNT) preferred=file.wide ? LANDSCAPE_RIGHT : PORTRAIT;
+    view=(pdf_view_t){.page=1,.count=file.count,.orientation=preferred,.overlap=10};
     if (saved.chapter<file.count && (saved.offset>>16)==0x5044) {
         view.page=saved.chapter+1;
         view.stop=saved.offset&15;
-        view.landscape=(saved.offset>>4)&1;
+        // Pre-rotation records used bit 4 for the original right-facing layout.
+        view.orientation=!(saved.offset & (1u<<4)) ? PORTRAIT :
+                         (saved.offset & (1u<<8)) ? LANDSCAPE_LEFT : LANDSCAPE_RIGHT;
         view.fast=(saved.offset>>5)&1;
         view.overlap=((saved.offset>>6)&3)*10;
         if (view.overlap>20) view.overlap=10;
@@ -113,6 +118,7 @@ bool pdf_open(const char *path, location_t saved, bool show_header)
         pdf_close();
         return false;
     }
+    landscape_stop=view.stop;
     view.last=pdf_last_stop(current.rows,view,header);
     if (view.stop>view.last) view.stop=view.last;
     return true;
@@ -123,13 +129,15 @@ pdf_view_t pdf_view(void) { return view; }
 
 location_t pdf_position(void)
 {
-    return (location_t){view.page-1,0x50440000u | view.stop | (view.landscape<<4) |
+    unsigned stop=view.orientation==PORTRAIT ? landscape_stop : view.stop;
+    return (location_t){view.page-1,0x50440000u | stop |
+                       ((view.orientation!=PORTRAIT)<<4) | ((view.orientation==LANDSCAPE_LEFT)<<8) |
                        (view.fast<<5) | ((view.overlap/10)<<6)};
 }
 
 bool pdf_navigate(int step, pdf_view_t next)
 {
-    if (!pdf_active() || next.overlap>20 || next.overlap%10) return false;
+    if (!pdf_active() || (unsigned)next.orientation>=ORIENTATION_COUNT || next.overlap>20 || next.overlap%10) return false;
     if (step) {
         next=view;
         if ((step>0 && next.stop<next.last) || (step<0 && next.stop)) next.stop+=step;
@@ -145,6 +153,11 @@ bool pdf_navigate(int step, pdf_view_t next)
         page_t old=current;
         current=spare;
         spare=old;
+        landscape_stop=0;
+    } else if (view.orientation!=PORTRAIT && next.orientation==PORTRAIT) {
+        landscape_stop=view.stop;
+    } else if (view.orientation==PORTRAIT && next.orientation!=PORTRAIT) {
+        next.stop=landscape_stop;
     }
     next.count=file.count;
     next.last=pdf_last_stop(current.rows,next,header);

@@ -40,7 +40,7 @@ The [EPUB engine](../components/app/app_reader.c) loads a chapter through the [p
 
 The [web manager](../components/web_ui/www/index.html) serves [PDF.js](../components/web_ui/www/pdfjs/README.md) from the board. The [browser converter](../components/web_ui/www/prepare.js) sends a complete indexed `.epb` book. The original PDF stays on the importing device. The upload handler validates the index and decodes the first page before publishing the file in `/books`.
 
-The [PDF engine](../components/pdf_module/pdf_module.c) holds the current page and a spare page. An unpinned worker can decode a neighboring page into the spare buffer. The coordinator waits for the worker before reusing its file cursor or closing the book. The [viewport](../components/pdf_module/viewport.c) reads the current page from RAM and distributes overlapping views evenly from top to bottom. A checkpoint stores the page, view, orientation, overlap and ink choice.
+The [PDF engine](../components/pdf_module/pdf_module.c) holds the current page and a spare page. An unpinned worker can decode a neighboring page into the spare buffer. The coordinator waits for the worker before reusing its file cursor or closing the book. The [viewport](../components/pdf_module/viewport.c) reads the current page from RAM and distributes overlapping views evenly from top to bottom. Landscape left reverses the visible rows and pixel order during the copy. Both directions use the same decoded page. A checkpoint stores the page, view, orientation, overlap and ink choice. The session supplies the preferred orientation for new PDFs.
 
 ## Storage, Wi-Fi and sleep
 
