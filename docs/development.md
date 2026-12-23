@@ -1,6 +1,6 @@
 # Development and testing
 
-Start with the [board and build instructions](../README.md#get-started). The application and panel driver use C. The [web manager](user-guide.md#transfer-books-over-wi-fi) runs HTML, CSS and JavaScript in the browser.
+See the [reader architecture](architecture.md) for component responsibilities and data flow. Start with the [board and build instructions](../README.md#get-started). The application and panel driver use C. The [web manager](user-guide.md#transfer-books-over-wi-fi) runs HTML, CSS and JavaScript in the browser.
 
 ## Host tests
 

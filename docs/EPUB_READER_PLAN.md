@@ -1,6 +1,6 @@
 # A fast EPUB reader for the LilyGO T5 4.7-inch S3
 
-> This document records the original design and alternatives. For current hardware and controls, see the [reader guide](user-guide.md#buttons). The [roadmap](../TODO.md) tracks remaining work.
+> This document records the original design and alternatives. For the combined EPUB and PDF implementation, see the [reader architecture](architecture.md). For current hardware and controls, see the [reader guide](user-guide.md#buttons). The [roadmap](../TODO.md) tracks remaining work.
 
 The first demonstration should turn between two pre-rendered pages on the actual device. That gives us the best achievable baseline with the existing driver before we spend time on book parsing.
 
